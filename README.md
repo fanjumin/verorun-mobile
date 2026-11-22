@@ -156,3 +156,38 @@ data: [DONE]
 - 本 PWA：自有品牌、无配额、可离线壳、可推送（后续接 Web Push）。
 
 两者共用同一个核心仓、同一套 Agent，不重复建设。
+
+---
+
+## 十、附件：上传即投递
+
+手机端**不解析文件内容**。文件上传后落在桌面工作区 `outputs/inbox/`，随消息只带一个 `rel_path`，
+由桌面端 Agent 用本地工具链处理（它能开 Office、能跑脚本、能读整个工作区）。
+
+```
+选文件 → POST /admin/agent-matrix/files/upload → { rel_path, kind }
+      → chat/stream 带 attachments:[{rel_path,name}]
+      → 气泡里显示文件条，点开走 GET /files/raw 预览
+```
+
+预览按类型分发：`md`/纯文本本地渲染、`html` 走 sandbox iframe（**不带 allow-same-origin**）、
+`pdf` 内嵌（服务端支持 Range，iOS 才能翻页）、图片直显、其余给下载。
+
+> 坑：`fileInput.value = ''` 会**就地清空** `FileList`。先取引用再清空，拿到的是空数组。
+> 必须先 `Array.from()` 复制再清空。
+
+## 十一、语音输入：本地小模型
+
+`vosk-browser` + 43MB 中文小模型，在浏览器里本地推理，**不联网、不调大模型**，只当输入法用。
+引擎与模型由服务端 `/m/asr/info` 告知；`ready=false` 时麦克风按钮不显示。
+
+准备资源（核心仓执行，两个大文件不入库）：
+
+```bash
+python tools/prepare_asr_assets.py --from-desktop   # 从桌面仓 dist 拷贝，省流量
+python tools/prepare_asr_assets.py                  # 没有则下载
+```
+
+> 坑：`vosk-browser@0.0.8` 的 `KaldiRecognizer` **没有 `finalResult()`**。
+> 正确用法是 `acceptWaveform(buffer)` → `retrieveFinalResult()` → 监听 `result` 事件。
+> 桌面仓 `useSpeech.ts` 用的就是 `finalResult()`，所以那边本地识别一直是坏的（静默回落到服务器 ASR）。

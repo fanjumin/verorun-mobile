@@ -27,6 +27,7 @@ const API = {
   chatCancel: '/admin/agent-matrix/agent/cancel',
   upload: '/admin/agent-matrix/files/upload',
   raw: '/admin/agent-matrix/files/raw',
+  asrInfo: '/m/asr/info',
   authProbe: '/admin/agent-matrix/chat/history',
   login: '/admin/login?redirect=%2Fm%2F',
 };
@@ -67,6 +68,7 @@ const el = {
   composer: $('composer'),
   input: $('input'),
   btnAttach: $('btn-attach'),
+  btnMic: $('btn-mic'),
   fileInput: $('file-input'),
   attachStrip: $('attach-strip'),
   preview: $('preview'),
@@ -936,6 +938,201 @@ function closePreview() {
 }
 
 /* ============================================================
+ * 语音输入：本地 Vosk（WASM）
+ *
+ * 完全不联网、不调大模型：43MB 中文小模型在浏览器里本地推理，
+ * 出的是逐字文本，直接填进输入框——它只是个「输入法」，不参与理解。
+ *
+ * 引擎与模型由服务端 /m/asr/info 告知（不写死文件名）：
+ * 服务端没准备好 → ready=false → 按钮直接不显示，而不是点了才报错。
+ * 首次使用要下 43MB，之后由 SW 缓存，离线也能用。
+ * ============================================================ */
+
+const ASR = {
+  ready: false,
+  engine: '',
+  modelUrl: '',
+  model: null,
+  loading: null,
+  recorder: null,
+  chunks: [],
+  stream: null,
+  recording: false,
+  busy: false,
+};
+
+async function initAsr() {
+  try {
+    const res = await fetch(API.asrInfo, { credentials: 'same-origin', cache: 'no-cache' });
+    if (!res.ok) return;
+    const info = await res.json();
+    if (!info || !info.ready || !info.engine || !info.model) return;
+    ASR.ready = true;
+    ASR.engine = info.engine;
+    ASR.modelUrl = info.model;
+    el.btnMic.classList.remove('hidden');
+  } catch (_) { /* 拿不到就静默不显示，不影响其它功能 */ }
+}
+
+function loadEngine() {
+  if (window.Vosk) return Promise.resolve(window.Vosk);
+  return new Promise((resolve, reject) => {
+    const tag = document.createElement('script');
+    tag.src = ASR.engine;
+    tag.async = true;
+    tag.onload = () => (window.Vosk ? resolve(window.Vosk) : reject(new Error('engine unavailable')));
+    tag.onerror = () => reject(new Error('engine load failed'));
+    document.head.appendChild(tag);
+  });
+}
+
+function ensureModel() {
+  if (ASR.model) return Promise.resolve(ASR.model);
+  if (ASR.loading) return ASR.loading;
+  ASR.loading = (async () => {
+    const Vosk = await loadEngine();
+    ASR.model = await Vosk.createModel(ASR.modelUrl);
+    return ASR.model;
+  })();
+  ASR.loading.catch(() => {}).finally(() => { ASR.loading = null; });
+  return ASR.loading;
+}
+
+async function toggleMic() {
+  if (ASR.busy) return;
+  if (ASR.recording) { stopRecording(); return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    showError(t('voice.unsupported'));
+    return;
+  }
+  ASR.busy = true;
+  el.btnMic.classList.add('busy');
+  const placeholder = el.input.getAttribute('placeholder');
+  let stream = null;
+  try {
+    // 先要麦克风权限：被拒就立刻失败，别为了一个没授权的操作先下 43MB
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (!ASR.model) {
+      // 首次要下 43MB，用占位文案告诉用户在等什么，别让人以为卡死
+      el.input.setAttribute('placeholder', t('voice.loading'));
+      await ensureModel();
+      el.input.setAttribute('placeholder', placeholder || t('composer.placeholder'));
+    }
+    startRecording(stream);
+  } catch (err) {
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+    el.input.setAttribute('placeholder', placeholder || t('composer.placeholder'));
+    if (err && err.name === 'NotAllowedError') showError(t('voice.denied'));
+    else showError(t('voice.failed'));
+  } finally {
+    ASR.busy = false;
+    el.btnMic.classList.remove('busy');
+  }
+}
+
+function startRecording(stream) {
+  ASR.stream = stream;
+  ASR.chunks = [];
+  const recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = (e) => {
+    if (e.data && e.data.size) ASR.chunks.push(e.data);
+  };
+  recorder.onstop = () => {
+    stream.getTracks().forEach((track) => track.stop());
+    ASR.stream = null;
+    ASR.recording = false;
+    el.btnMic.classList.remove('recording');
+    const type = ASR.chunks.length ? ASR.chunks[0].type : 'audio/webm';
+    const blob = new Blob(ASR.chunks, { type });
+    ASR.chunks = [];
+    if (blob.size) transcribe(blob);
+  };
+  recorder.start();
+  ASR.recorder = recorder;
+  ASR.recording = true;
+  el.btnMic.classList.add('recording');
+  el.btnMic.setAttribute('title', t('voice.stop'));
+}
+
+function stopRecording() {
+  const rec = ASR.recorder;
+  if (rec && rec.state !== 'inactive') rec.stop();
+}
+
+async function transcribe(blob) {
+  ASR.busy = true;
+  el.btnMic.classList.add('busy');
+  try {
+    const model = await ensureModel();
+    const raw = await blob.arrayBuffer();
+    const ctx = new AudioContext();
+    try {
+      const decoded = await ctx.decodeAudioData(raw.slice(0));
+      const TARGET = 16000;
+      let pcm;
+      if (decoded.sampleRate === TARGET && decoded.numberOfChannels === 1) {
+        pcm = decoded.getChannelData(0);
+      } else {
+        // Vosk 只吃 16kHz 单声道；设备麦克风常见 44.1/48k
+        const frames = Math.ceil(decoded.duration * TARGET);
+        const offline = new OfflineAudioContext(1, frames, TARGET);
+        const source = offline.createBufferSource();
+        source.buffer = decoded;
+        source.connect(offline.destination);
+        source.start(0);
+        pcm = (await offline.startRendering()).getChannelData(0);
+      }
+      const audio = ctx.createBuffer(1, pcm.length, TARGET);
+      audio.copyToChannel(pcm, 0);
+
+      // vosk-browser 没有 finalResult()，结果走 result 事件：
+      // acceptWaveform(音频) → retrieveFinalResult() → 等 'result' 事件。
+      // （桌面端 useSpeech.ts 里写的是 finalResult()，那是个不存在的方法，
+      //   所以桌面端的本地 Vosk 一直在抛错后被 catch 吞掉，实际从未生效。）
+      const recognizer = new model.KaldiRecognizer(TARGET);
+      try {
+        const text = await new Promise((resolve) => {
+          const parts = [];
+          const timer = setTimeout(() => resolve(parts.join(' ').trim()), 6000);
+          recognizer.on('result', (msg) => {
+            const piece = (msg && msg.result && msg.result.text) || '';
+            if (!piece) return;
+            parts.push(String(piece).trim());
+            clearTimeout(timer);
+            resolve(parts.join(' ').trim());
+          });
+          recognizer.acceptWaveform(audio);
+          recognizer.retrieveFinalResult();
+        });
+        if (text) insertText(text);
+        else showError(t('voice.empty'));
+      } finally {
+        try { recognizer.remove(); } catch (_) {}
+      }
+    } finally {
+      try { await ctx.close(); } catch (_) {}
+    }
+  } catch (err) {
+    // 语音链路涉及 wasm/解码/重采样，出错信息必须留在控制台，否则只剩「失败」两个字没法查
+    console.error('[voice] transcribe failed:', err);
+    showError(t('voice.failed'));
+  } finally {
+    ASR.busy = false;
+    el.btnMic.classList.remove('busy');
+  }
+}
+
+function insertText(text) {
+  const current = el.input.value;
+  // 中英文混排：中文直接接，英文/数字之间补空格
+  const needsSpace = current && !/[\s\n]$/.test(current) && /[A-Za-z0-9]$/.test(current);
+  el.input.value = current + (needsSpace ? ' ' : '') + text;
+  autoGrow();
+  syncSendState();
+  el.input.focus();
+}
+
+/* ============================================================
  * 登录态
  * ============================================================ */
 
@@ -1013,6 +1210,7 @@ function bindUI() {
     handlePickedFiles(picked);
   });
   el.previewClose.addEventListener('click', closePreview);
+  el.btnMic.addEventListener('click', toggleMic);
 
   el.btnMenu.addEventListener('click', () => {
     el.sheet.classList.contains('hidden') ? openSheet() : closeSheet();
@@ -1094,6 +1292,7 @@ async function boot() {
   bindUI();
   syncSendState();
   registerSW();
+  initAsr();          // 异步探测语音资源，ready 才显示麦克风
 
   const authed = await checkAuth();
   if (!authed) { showGate(); return; }

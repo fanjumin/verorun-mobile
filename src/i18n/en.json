@@ -41,5 +41,12 @@
   "preview.close": "Back",
   "preview.download": "Download",
   "preview.unsupported": "This format cannot be previewed here — download it and open it locally.",
-  "preview.failed": "Preview failed"
+  "preview.failed": "Preview failed",
+  "voice.start": "Voice input",
+  "voice.stop": "Stop recording",
+  "voice.loading": "Preparing speech model (43 MB on first use)…",
+  "voice.empty": "Did not catch that — please try again.",
+  "voice.denied": "Microphone permission denied. Allow it in browser settings.",
+  "voice.failed": "Speech recognition failed.",
+  "voice.unsupported": "This browser cannot record audio."
 }

@@ -17,7 +17,7 @@
  * ============================================================ */
 
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -326,6 +326,29 @@ const server = http.createServer(async (req, res) => {
       i += step;
     }, 45);
     return;
+  }
+
+
+  // 语音资源：预览服务器从核心仓 admin/static/asr/ 直接下发，测的是真实引擎与模型
+  if (p === '/m/asr/info') {
+    const dir = path.join(CORE, 'admin', 'static', 'asr');
+    const engine = path.join(dir, 'vosk.js');
+    let model = '';
+    try {
+      model = (await readdir(dir)).find((f) => f.startsWith('vosk-model-') && f.endsWith('.tar.gz')) || '';
+    } catch (_) {}
+    const ready = existsSync(engine) && !!model;
+    return sendJSON(res, {
+      ready,
+      engine: ready ? '/m/asr/vosk.js' : '',
+      model: ready ? `/m/asr/${model}` : '',
+      model_name: model,
+      note: ready ? '' : '运行 tools/prepare_asr_assets.py 准备语音资源',
+    });
+  }
+
+  if (p.startsWith('/m/asr/')) {
+    return sendFile(res, path.join(CORE, 'admin', 'static', 'asr', path.basename(p)));
   }
 
   if (p.startsWith('/m/')) {
