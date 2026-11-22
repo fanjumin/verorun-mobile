@@ -384,6 +384,32 @@ body {
   margin: .8em 0;
 }
 
+/* markdown 表格：外层横向滚动，避免宽表把气泡撑破（手机上表列多了必然溢出） */
+.md-table {
+  margin: .6em 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.md-table::-webkit-scrollbar { height: 0; }
+.md-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.md-table th, .md-table td {
+  border: 1px solid var(--border);
+  padding: 6px 9px;
+  text-align: left;
+  white-space: nowrap;
+}
+.md-table th {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+.md-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+
 /* 提示性正文（空回答 / 失败兜底），不参与正文排版 */
 .bubble-note {
   color: var(--muted);

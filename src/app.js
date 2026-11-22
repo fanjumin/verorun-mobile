@@ -363,6 +363,49 @@ function renderMarkdown(src) {
   return html;
 }
 
+/** 拆一行管道表：`| a | b |` → ['a','b']。`\|` 视为单元格内的字面竖线。 */
+function splitPipeRow(line) {
+  const s = line.trim().replace(/^\|/, '').replace(/\|$/, '').replace(/\\\|/g, '\u0001');
+  return s.split('|').map((c) => c.trim().replace(/\u0001/g, '|'));
+}
+
+function tableHtml(header, rows, aligns) {
+  const attr = (a) => (a && a !== 'left' ? ` style="text-align:${a}"` : '');
+  const th = header.map((c, k) => `<th${attr(aligns[k])}>${renderInline(c)}</th>`).join('');
+  const tb = rows
+    .map((r) => `<tr>${header.map((_, k) => `<td${attr(aligns[k])}>${renderInline(r[k] || '')}</td>`).join('')}</tr>`)
+    .join('');
+  return `<div class="md-table"><table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table></div>`;
+}
+
+/**
+ * GFM 管道表：首行表头 + 第二行对齐行 + 若干数据行。
+ * 表头列数必须与对齐行一致，否则不认（避免把 `---` 分割线误判成单列表格）。
+ * 流式渲染时表格可能只到表头，此时 tbody 为空但结构已正确，后续补行不会重排。
+ */
+function parseTable(lines, i) {
+  if (!/^\s*\|/.test(lines[i])) return null;
+  if (i + 1 >= lines.length) return null;
+  const head = splitPipeRow(lines[i]);
+  const sep = splitPipeRow(lines[i + 1]);
+  if (!sep.length || sep.length !== head.length) return null;
+  if (!sep.every((c) => /^:?-{2,}:?$/.test(c))) return null;
+
+  const aligns = sep.map((c) => {
+    const l = c.startsWith(':');
+    const r = c.endsWith(':');
+    return l && r ? 'center' : r ? 'right' : l ? 'left' : '';
+  });
+
+  const rows = [];
+  let j = i + 2;
+  while (j < lines.length && /^\s*\|/.test(lines[j])) {
+    rows.push(splitPipeRow(lines[j]));
+    j += 1;
+  }
+  return { html: tableHtml(head, rows, aligns), next: j };
+}
+
 function renderBlocks(text) {
   const lines = text.split('\n');
   const out = [];
@@ -380,9 +423,17 @@ function renderBlocks(text) {
     list = null;
   };
 
-  for (const raw of lines) {
-    const line = raw.replace(/\s+$/, '');
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].replace(/\s+$/, '');
     if (!line.trim()) { flushPara(); flushList(); continue; }
+
+    const table = parseTable(lines, i);
+    if (table) {
+      flushPara(); flushList();
+      out.push(table.html);
+      i = table.next - 1;
+      continue;
+    }
 
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     if (heading) {
