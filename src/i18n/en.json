@@ -30,5 +30,16 @@
   "notice.stopped": "Generation stopped.",
   "action.ok": "OK",
   "action.cancel": "Cancel",
-  "notice.insecure": "Opened over http — installing to the home screen requires https."
+  "notice.insecure": "Opened over http — installing to the home screen requires https.",
+  "attach.add": "Attach file",
+  "attach.uploading": "uploading",
+  "attach.failed": "Upload failed: {name}",
+  "attach.remove": "Remove",
+  "attach.onlyFiles": "(see attachments)",
+  "attach.tooLarge": "File exceeds 25 MB: {name}",
+  "preview.loading": "Loading…",
+  "preview.close": "Back",
+  "preview.download": "Download",
+  "preview.unsupported": "This format cannot be previewed here — download it and open it locally.",
+  "preview.failed": "Preview failed"
 }

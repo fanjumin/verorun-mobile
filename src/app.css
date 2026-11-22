@@ -511,3 +511,166 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* ---------- 附件 ---------- */
+.attach-btn {
+  flex: 0 0 auto;
+  width: 38px; height: 42px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.attach-btn svg { width: 22px; height: 22px; }
+.attach-btn:active { background: var(--surface-2); }
+.attach-btn:disabled { opacity: .35; }
+
+.attach-strip {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  padding: 8px var(--gutter) 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.attach-strip::-webkit-scrollbar { height: 0; }
+
+.attach-chip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 62vw;
+  padding: 7px 9px 7px 8px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.attach-chip.uploading { opacity: .6; }
+.attach-chip.failed { border-color: color-mix(in srgb, var(--danger) 40%, transparent); color: var(--danger); }
+.attach-chip .thumb {
+  width: 26px; height: 26px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--surface-2);
+  flex: 0 0 auto;
+}
+.attach-chip .fname {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.attach-chip .x {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+/* 用户气泡里的附件列表 */
+.bubble .files { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
+.bubble .files:last-child { margin-bottom: 0; }
+.file-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--brand-ink) 16%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.file-pill svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.file-pill .fname { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- 预览 ---------- */
+.preview {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: rise .16s ease-out;
+}
+.preview-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: calc(52px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 8px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.preview-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.preview-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.preview-body iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+.preview-body img {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.preview-body .doc {
+  padding: 16px var(--gutter) calc(24px + env(safe-area-inset-bottom));
+  font-size: 15px;
+  line-height: 1.65;
+}
+.preview-body .doc h1 { font-size: 1.3em; }
+.preview-body .doc h2 { font-size: 1.15em; }
+.preview-body .doc h3 { font-size: 1.02em; }
+.preview-body .doc pre {
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow-x: auto;
+}
+.preview-body .doc code { font-family: var(--mono); font-size: .9em; }
+.preview-body .doc table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13.5px;
+}
+.preview-body .doc th, .preview-body .doc td {
+  border: 1px solid var(--border);
+  padding: 6px 8px;
+  text-align: left;
+}
+.preview-note {
+  padding: 40px var(--gutter);
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+}

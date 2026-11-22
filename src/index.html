@@ -88,7 +88,19 @@
       <button class="error-close" id="error-close" type="button" aria-label="×">×</button>
     </div>
 
+    <div class="attach-strip hidden" id="attach-strip"></div>
+
     <form class="composer" id="composer" autocomplete="off">
+      <button class="attach-btn" id="btn-attach" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 5v14M5 12h14"></path>
+        </svg>
+        <span class="sr-only" data-i18n="attach.add"></span>
+      </button>
+      <!-- 与后端 /files/upload 的白名单保持一致，别在前端放宽 -->
+      <input type="file" id="file-input" class="hidden" multiple
+             accept="image/*,application/pdf,.doc,.docx,.txt,.md,.markdown,.csv,.json,.zip,.py,.js,.ts,.tsx,.jsx,.html,.css,.yml,.yaml,.xml,.sql,.sh,.ps1,.toml,.ini,.conf,.log">
       <textarea class="input" id="input" rows="1"
                 data-i18n-placeholder="composer.placeholder" maxlength="8000"></textarea>
       <button class="send-btn" id="btn-send" type="submit" disabled>
@@ -105,6 +117,28 @@
         <span class="sr-only" data-i18n="composer.stop"></span>
       </button>
     </form>
+  </div>
+
+  <!-- 文件预览：md 直接渲染、html/pdf 走 iframe（服务端已加 CSP sandbox）、图片直显 -->
+  <div class="preview hidden" id="preview" role="dialog" aria-modal="true">
+    <header class="preview-bar">
+      <button class="icon-btn" id="preview-close" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 5l-7 7 7 7"></path>
+        </svg>
+        <span class="sr-only" data-i18n="preview.close"></span>
+      </button>
+      <div class="preview-title" id="preview-title"></div>
+      <a class="icon-btn" id="preview-download" href="#" download>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"></path>
+        </svg>
+        <span class="sr-only" data-i18n="preview.download"></span>
+      </a>
+    </header>
+    <div class="preview-body" id="preview-body"></div>
   </div>
 
   <script type="module" src="/m/app.js"></script>

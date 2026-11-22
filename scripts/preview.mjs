@@ -121,6 +121,67 @@ function mockReply(locale) {
   ].join('\n');
 }
 
+
+/* ---------- 预览用的内存文件表（仅 dev） ----------
+ * 真实后端把文件落到 outputs/inbox/；预览服务器不碰磁盘，只放内存，
+ * 用来验证「上传 → 气泡 → 点开预览」整条链路。
+ */
+const FILES = new Map();
+
+function seedSamples() {
+  FILES.set('inbox/示例-说明.md', {
+    name: '示例-说明.md',
+    body: Buffer.from([
+      '# 预览示例',
+      '',
+      '这是**手机端预览**的 Markdown 渲染结果，含表格与代码块：',
+      '',
+      '| 项 | 值 |',
+      '| --- | --- |',
+      '| 格式 | md |',
+      '| 渲染 | 本地 |',
+      '',
+      '```js',
+      "openPreview('inbox/示例-说明.md', '示例-说明.md')",
+      '```',
+    ].join('\n'), 'utf8'),
+  });
+  FILES.set('inbox/示例-页面.html', {
+    name: '示例-页面.html',
+    body: Buffer.from('<!doctype html><meta name="viewport" content="width=device-width">'
+      + '<body style="font-family:system-ui;padding:24px">'
+      + '<h2>HTML 预览</h2><p>这段在 iframe 里渲染，且没有 allow-same-origin。</p>'
+      + '<script>document.body.insertAdjacentHTML("beforeend","<p>脚本执行了：说明 sandbox 放行了 allow-scripts</p>")<\/script>',
+      'utf8'),
+  });
+}
+
+function parseMultipart(buf, contentType) {
+  const m = /boundary=(.+)$/.exec(contentType || '');
+  if (!m) return [];
+  const boundary = Buffer.from('--' + m[1].trim());
+  const parts = [];
+  let idx = buf.indexOf(boundary);
+  while (idx !== -1) {
+    const start = idx + boundary.length + 2;
+    const next = buf.indexOf(boundary, start);
+    if (next === -1) break;
+    const chunk = buf.subarray(start, next - 2);
+    const sep = chunk.indexOf('\r\n\r\n');
+    if (sep !== -1) {
+      const headers = chunk.subarray(0, sep).toString('utf8');
+      const body = chunk.subarray(sep + 4);
+      const fn = /filename="([^"]*)"/.exec(headers);
+      const field = /name="([^"]*)"/.exec(headers);
+      parts.push({ field: field ? field[1] : '', filename: fn ? fn[1] : '', body });
+    }
+    idx = next;
+  }
+  return parts;
+}
+
+seedSamples();
+
 function sendJSON(res, data, status = 200, type = 'application/json; charset=utf-8') {
   const body = Buffer.from(JSON.stringify(data), 'utf8');
   res.writeHead(status, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'no-store' });
@@ -142,12 +203,16 @@ async function sendFile(res, file) {
   }
 }
 
-function readBody(req) {
+function readBodyBuffer(req) {
   return new Promise((resolve) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => resolve(Buffer.concat(chunks)));
   });
+}
+
+async function readBody(req) {
+  return (await readBodyBuffer(req)).toString('utf8');
 }
 
 const server = http.createServer(async (req, res) => {
@@ -183,6 +248,41 @@ const server = http.createServer(async (req, res) => {
 
   if (p.startsWith('/static/brand/')) {
     return sendFile(res, path.join(CORE, p.replace(/^\//, '')));
+  }
+
+
+  if (p === '/admin/agent-matrix/files/upload' && req.method === 'POST') {
+    const raw = await readBodyBuffer(req);
+    const parts = parseMultipart(raw, req.headers['content-type']);
+    const file = parts.find((x) => x.filename);
+    if (!file) return sendJSON(res, { success: false, error: 'no file' }, 400);
+    const ext = (file.filename.split('.').pop() || '').toLowerCase();
+    const rel = `inbox/${Date.now().toString(36)}-${file.filename}`;
+    FILES.set(rel, { name: file.filename, body: file.body });
+    const kind = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(ext) ? 'image'
+      : ext === 'pdf' ? 'pdf'
+      : ext === 'docx' ? 'docx'
+      : ['txt', 'md', 'markdown', 'csv', 'json'].includes(ext) ? 'text' : 'binary';
+    return sendJSON(res, { success: true, data: { rel_path: rel, name: file.filename, size: file.body.length, kind }, message: 'ok' });
+  }
+
+  if (p === '/admin/agent-matrix/files/raw') {
+    const rel = url.searchParams.get('rel_path') || '';
+    const hit = FILES.get(rel);
+    if (!hit) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('not found'); return; }
+    const ext = (hit.name.split('.').pop() || '').toLowerCase();
+    const type = MIME[path.extname(hit.name)] || 'application/octet-stream';
+    const headers = {
+      'Content-Type': ext === 'md' ? 'text/plain; charset=utf-8' : type,
+      'Content-Length': hit.body.length,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    };
+    if (ext === 'html' || ext === 'svg') headers['Content-Security-Policy'] = 'sandbox allow-scripts allow-forms allow-popups allow-modals';
+    if (url.searchParams.get('download')) headers['Content-Disposition'] = `attachment; filename="${encodeURIComponent(hit.name)}"`;
+    res.writeHead(200, headers);
+    res.end(hit.body);
+    return;
   }
 
   // 登录探针：预览模式恒为已登录

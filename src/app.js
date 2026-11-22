@@ -25,6 +25,8 @@ const API = {
   i18n: (locale) => `/m/i18n/${encodeURIComponent(locale)}.json`,
   chatStream: '/admin/agent-matrix/chat/stream',
   chatCancel: '/admin/agent-matrix/agent/cancel',
+  upload: '/admin/agent-matrix/files/upload',
+  raw: '/admin/agent-matrix/files/raw',
   authProbe: '/admin/agent-matrix/chat/history',
   login: '/admin/login?redirect=%2Fm%2F',
 };
@@ -64,6 +66,14 @@ const el = {
   thread: $('thread'),
   composer: $('composer'),
   input: $('input'),
+  btnAttach: $('btn-attach'),
+  fileInput: $('file-input'),
+  attachStrip: $('attach-strip'),
+  preview: $('preview'),
+  previewTitle: $('preview-title'),
+  previewBody: $('preview-body'),
+  previewClose: $('preview-close'),
+  previewDownload: $('preview-download'),
   btnSend: $('btn-send'),
   btnStop: $('btn-stop'),
   btnMenu: $('btn-menu'),
@@ -84,7 +94,9 @@ const runtime = {
   dict: {},
   fallbackDict: {},
   brand: { ...NEUTRAL_BRAND },
-  history: [],          // [{ role:'user'|'assistant', content:string }]
+  history: [],          // [{ role:'user'|'assistant', content:string, attachments?:[] }]
+  pending: [],          // 已上传、待随本条消息发出的附件
+  uploading: 0,         // 正在上传的数量（>0 时禁用发送，避免半截附件）
   busy: false,
   runId: null,
   abort: null,
@@ -425,7 +437,7 @@ function showEmpty() {
   if (el.empty) el.empty.classList.remove('hidden');
 }
 
-function appendMessage(role, text) {
+function appendMessage(role, text, attachments) {
   hideEmpty();
   const wrap = document.createElement('div');
   wrap.className = `msg msg-${role}`;
@@ -435,11 +447,41 @@ function appendMessage(role, text) {
   el.thread.appendChild(wrap);
 
   if (role === 'user') {
-    bubble.textContent = text;
+    if (attachments && attachments.length) bubble.appendChild(renderFilePills(attachments));
+    if (text) {
+      const textNode = document.createElement('span');
+      textNode.textContent = text;
+      bubble.appendChild(textNode);
+    }
   } else {
     bubble.innerHTML = renderMarkdown(text);
   }
   return bubble;
+}
+
+/** 用户气泡里的附件：点一下就地预览，不跳页（移动端跳页会丢会话） */
+function renderFilePills(attachments) {
+  const box = document.createElement('div');
+  box.className = 'files';
+  attachments.forEach((file) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'file-pill';
+    btn.innerHTML = `${iconSvg('file')}<span class="fname"></span>`;
+    btn.querySelector('.fname').textContent = file.name;
+    btn.addEventListener('click', () => openPreview(file.rel_path, file.name));
+    box.appendChild(btn);
+  });
+  return box;
+}
+
+function iconSvg(name) {
+  if (name === 'file') {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"'
+      + ' stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path>'
+      + '<path d="M14 3v5h5"></path></svg>';
+  }
+  return '';
 }
 
 function appendThinking() {
@@ -458,7 +500,7 @@ function renderThread() {
   el.thread.querySelectorAll('.msg').forEach((n) => n.remove());
   if (!runtime.history.length) { showEmpty(); return; }
   hideEmpty();
-  runtime.history.forEach((msg) => appendMessage(msg.role, msg.content));
+  runtime.history.forEach((msg) => appendMessage(msg.role, msg.content, msg.attachments));
   scrollToBottom(false);
 }
 
@@ -481,9 +523,12 @@ function hideError() {
 
 function syncSendState() {
   const hasText = el.input.value.trim().length > 0;
-  el.btnSend.disabled = runtime.busy || !hasText;
+  // 只有附件没有文字也能发（后端要求 message 非空，提交时补一句占位文案）
+  const canSend = (hasText || runtime.pending.length > 0) && runtime.uploading === 0;
+  el.btnSend.disabled = runtime.busy || !canSend;
   el.btnStop.classList.toggle('hidden', !runtime.busy);
   el.btnSend.classList.toggle('hidden', runtime.busy);
+  el.btnAttach.disabled = runtime.busy;
 }
 
 function setBusy(busy) {
@@ -492,16 +537,22 @@ function setBusy(busy) {
 }
 
 async function submit() {
-  const text = el.input.value.trim();
-  if (!text || runtime.busy) return;
+  const typed = el.input.value.trim();
+  const files = runtime.pending.slice();
+  if ((!typed && !files.length) || runtime.busy || runtime.uploading > 0) return;
+
+  // 后端要求 message 非空；只有附件时给一句占位，别让对话变成空消息
+  const text = typed || t('attach.onlyFiles');
 
   hideError();
   el.input.value = '';
   autoGrow();
+  clearPending();
   syncSendState();
 
-  runtime.history.push({ role: 'user', content: text });
-  appendMessage('user', text);
+  const attachments = files.map((f) => ({ rel_path: f.rel_path, name: f.name, kind: f.kind }));
+  runtime.history.push({ role: 'user', content: text, attachments });
+  appendMessage('user', text, attachments);
   scrollToBottom(true);
 
   const priorTurns = runtime.history.slice(0, -1);
@@ -539,7 +590,9 @@ async function submit() {
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       credentials: 'same-origin',
       cache: 'no-store',
-      body: JSON.stringify({ message: text, history: priorTurns }),
+      // attachments 只传 rel_path：正文由桌面端从工作区自己读，
+      // 手机端不解析、不解释，也不把文件内容塞进请求体。
+      body: JSON.stringify({ message: text, history: priorTurns, attachments }),
       signal: runtime.abort.signal,
     });
 
@@ -670,6 +723,219 @@ async function stop() {
 }
 
 /* ============================================================
+ * 附件：上传即「投递」
+ *
+ * 文件落到桌面工作区 outputs/inbox/，随消息只带一个 rel_path。
+ * 手机端不解析正文、不做 OCR、不调多模态——那是桌面端 Agent 的活。
+ * 手机这边只负责：传上去、显示在气泡里、点开能看。
+ * ============================================================ */
+
+const MAX_UPLOAD = 25 * 1024 * 1024;   // 与后端 MAX_WORKSPACE_UPLOAD 对齐
+
+async function handlePickedFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  hideError();
+  for (const file of files) {
+    if (file.size > MAX_UPLOAD) {
+      showError(t('attach.tooLarge', { name: file.name }));
+      continue;
+    }
+    const item = {
+      id: `f-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: file.name,
+      size: file.size,
+      kind: '',
+      rel_path: '',
+      state: 'uploading',
+      thumb: file.type.startsWith('image/') ? URL.createObjectURL(file) : '',
+      file,
+    };
+    runtime.pending.push(item);
+    renderPending();
+    runtime.uploading += 1;
+    syncSendState();
+    await uploadOne(item);
+    runtime.uploading -= 1;
+    syncSendState();
+  }
+}
+
+async function uploadOne(item) {
+  const form = new FormData();
+  form.append('file', item.file, item.name);
+  try {
+    const res = await fetch(API.upload, { method: 'POST', body: form, credentials: 'same-origin' });
+    if (res.status === 401 || res.status === 403) {
+      showGate();
+      throw new Error('auth');
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !data.success) {
+      throw new Error((data && (data.error || data.message)) || `HTTP ${res.status}`);
+    }
+    const payload = data.data || {};
+    item.rel_path = payload.rel_path || '';
+    item.kind = payload.kind || '';
+    item.state = item.rel_path ? 'ready' : 'failed';
+  } catch (err) {
+    item.state = 'failed';
+    if (err && err.message !== 'auth') showError(t('attach.failed', { name: item.name }));
+  } finally {
+    item.file = null;
+    renderPending();
+  }
+}
+
+function renderPending() {
+  const strip = el.attachStrip;
+  strip.textContent = '';
+  if (!runtime.pending.length) {
+    strip.classList.add('hidden');
+    return;
+  }
+  strip.classList.remove('hidden');
+  runtime.pending.forEach((item) => {
+    const chip = document.createElement('div');
+    chip.className = `attach-chip ${item.state}`;
+    if (item.thumb) {
+      const img = document.createElement('img');
+      img.className = 'thumb';
+      img.src = item.thumb;
+      img.alt = '';
+      chip.appendChild(img);
+    }
+    const name = document.createElement('span');
+    name.className = 'fname';
+    name.textContent = item.state === 'uploading' ? `${item.name} · ${t('attach.uploading')}` : item.name;
+    chip.appendChild(name);
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'x';
+    x.textContent = '×';
+    x.setAttribute('aria-label', t('attach.remove'));
+    x.addEventListener('click', () => {
+      runtime.pending = runtime.pending.filter((f) => f.id !== item.id);
+      if (item.thumb) URL.revokeObjectURL(item.thumb);
+      renderPending();
+      syncSendState();
+    });
+    chip.appendChild(x);
+    strip.appendChild(chip);
+  });
+}
+
+function clearPending() {
+  runtime.pending.forEach((f) => { if (f.thumb) URL.revokeObjectURL(f.thumb); });
+  runtime.pending = [];
+  renderPending();
+}
+
+/* ============================================================
+ * 预览
+ *
+ * 服务端只把原始字节发回来（/files/raw），不做任何转换：
+ *   md / 纯文本 → 本地渲染（复用对话里的 renderMarkdown）
+ *   html        → iframe，且**不带 allow-same-origin**
+ *   pdf         → iframe（iOS 原生渲染；Android 部分机型会走下载）
+ *   图片        → <img>
+ *   其余        → 只给下载
+ * ============================================================ */
+
+const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg']);
+const TEXT_EXT = new Set([
+  'md', 'markdown', 'txt', 'text', 'csv', 'json', 'log', 'yml', 'yaml', 'xml', 'sql',
+  'py', 'js', 'ts', 'tsx', 'jsx', 'css', 'sh', 'ps1', 'toml', 'ini', 'conf',
+]);
+
+function extOf(name) {
+  const i = String(name || '').lastIndexOf('.');
+  return i < 0 ? '' : String(name).slice(i + 1).toLowerCase();
+}
+
+function rawUrl(relPath, download) {
+  return `${API.raw}?rel_path=${encodeURIComponent(relPath)}${download ? '&download=1' : ''}`;
+}
+
+function previewNote(text) {
+  el.previewBody.innerHTML = '';
+  const note = document.createElement('div');
+  note.className = 'preview-note';
+  note.textContent = text;
+  el.previewBody.appendChild(note);
+}
+
+async function openPreview(relPath, name) {
+  if (!relPath) return;
+  const ext = extOf(name);
+  el.previewTitle.textContent = name || '';
+  el.previewDownload.setAttribute('href', rawUrl(relPath, true));
+  el.previewDownload.setAttribute('download', name || 'file');
+  el.preview.classList.remove('hidden');
+  previewNote(t('preview.loading'));
+
+  if (ext === 'html' || ext === 'htm') {
+    const frame = document.createElement('iframe');
+    // 不给 allow-same-origin：脚本照跑，但读不到本站 cookie / storage
+    frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-modals');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.src = rawUrl(relPath, false);
+    el.previewBody.innerHTML = '';
+    el.previewBody.appendChild(frame);
+    return;
+  }
+
+  if (ext === 'pdf') {
+    const frame = document.createElement('iframe');
+    frame.src = rawUrl(relPath, false);
+    el.previewBody.innerHTML = '';
+    el.previewBody.appendChild(frame);
+    return;
+  }
+
+  if (IMAGE_EXT.has(ext)) {
+    const img = document.createElement('img');
+    img.alt = name || '';
+    img.src = rawUrl(relPath, false);
+    img.addEventListener('error', () => previewNote(t('preview.failed')));
+    el.previewBody.innerHTML = '';
+    el.previewBody.appendChild(img);
+    return;
+  }
+
+  if (TEXT_EXT.has(ext)) {
+    try {
+      const res = await fetch(rawUrl(relPath, false), { credentials: 'same-origin' });
+      if (res.status === 401 || res.status === 403) { showGate(); return; }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      const doc = document.createElement('div');
+      doc.className = 'doc';
+      if (ext === 'md' || ext === 'markdown') {
+        doc.innerHTML = renderMarkdown(text);
+      } else {
+        const pre = document.createElement('pre');
+        pre.textContent = text;
+        doc.appendChild(pre);
+      }
+      el.previewBody.innerHTML = '';
+      el.previewBody.appendChild(doc);
+    } catch (_) {
+      previewNote(t('preview.failed'));
+    }
+    return;
+  }
+
+  previewNote(t('preview.unsupported'));
+}
+
+function closePreview() {
+  el.preview.classList.add('hidden');
+  // 清空 body：iframe 不停下来会继续跑脚本 / 拉资源
+  el.previewBody.innerHTML = '';
+}
+
+/* ============================================================
  * 登录态
  * ============================================================ */
 
@@ -738,12 +1004,24 @@ function bindUI() {
   el.btnStop.addEventListener('click', stop);
   el.errorClose.addEventListener('click', hideError);
 
+  el.btnAttach.addEventListener('click', () => el.fileInput.click());
+  el.fileInput.addEventListener('change', () => {
+    // 必须先复制成数组：value='' 会把同一个 FileList 就地清空，
+    // 先取引用再清空 → 拿到的是空列表（这个 bug 只有真跑一遍才看得见）
+    const picked = Array.from(el.fileInput.files || []);
+    el.fileInput.value = '';
+    handlePickedFiles(picked);
+  });
+  el.previewClose.addEventListener('click', closePreview);
+
   el.btnMenu.addEventListener('click', () => {
     el.sheet.classList.contains('hidden') ? openSheet() : closeSheet();
   });
   el.backdrop.addEventListener('click', closeSheet);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeSheet();
+    if (e.key !== 'Escape') return;
+    if (!el.preview.classList.contains('hidden')) { closePreview(); return; }
+    closeSheet();
   });
 
   $('btn-new').addEventListener('click', () => {

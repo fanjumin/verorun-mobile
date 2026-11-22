@@ -30,5 +30,16 @@
   "notice.stopped": "已停止生成。",
   "action.ok": "确定",
   "action.cancel": "取消",
-  "notice.insecure": "当前通过 http 访问，无法安装到桌面；换成 https 地址即可安装。"
+  "notice.insecure": "当前通过 http 访问，无法安装到桌面；换成 https 地址即可安装。",
+  "attach.add": "添加附件",
+  "attach.uploading": "上传中",
+  "attach.failed": "上传失败：{name}",
+  "attach.remove": "移除",
+  "attach.onlyFiles": "（见附件）",
+  "attach.tooLarge": "文件超过 25MB：{name}",
+  "preview.loading": "加载中…",
+  "preview.close": "返回",
+  "preview.download": "下载",
+  "preview.unsupported": "这种格式无法在手机上预览，请下载后用本地应用打开。",
+  "preview.failed": "预览失败"
 }
