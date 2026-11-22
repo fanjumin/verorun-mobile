@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+
+  <!--
+    品牌相关的 head 全部留空，由 app.js 在启动时从 GET /m/brand 拉取后填充：
+    标题、描述、图标、theme-color、apple-mobile-web-app-title。
+    这里写死任何一个品牌字面量都会让「一个仓服务多个品牌」失效。
+
+    manifest 必须是服务端动态生成的 /m/manifest.webmanifest，
+    静态 manifest 会把 name / short_name / theme_color 钉死（见 admin/routes/mobile.py）。
+  -->
+  <title></title>
+  <meta name="description" content="">
+  <meta name="theme-color" content="">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="">
+  <meta name="format-detection" content="telephone=no">
+
+  <link rel="manifest" href="/m/manifest.webmanifest">
+  <link rel="icon" href="" id="meta-favicon">
+  <link rel="apple-touch-icon" href="" id="meta-apple-touch-icon">
+  <link rel="stylesheet" href="/m/app.css">
+</head>
+<body>
+
+  <!-- 启动遮罩：品牌名未就绪前不显示半成品界面 -->
+  <div class="boot" id="boot">
+    <div class="boot-dot"></div>
+  </div>
+
+  <!-- 未登录：不静默失败，给出可点的入口（登录页支持 ?redirect= 回跳） -->
+  <section class="gate hidden" id="gate">
+    <div class="gate-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+           stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="10" width="16" height="10" rx="2.5"></rect>
+        <path d="M8 10V7.5a4 4 0 0 1 8 0V10"></path>
+      </svg>
+    </div>
+    <h1 class="gate-title" data-i18n="gate.title"></h1>
+    <p class="gate-desc" data-i18n="gate.desc"></p>
+    <a class="gate-btn" id="gate-login" href="/admin/login?redirect=%2Fm%2F" data-i18n="gate.action"></a>
+  </section>
+
+  <!-- 主界面 -->
+  <div class="app hidden" id="app">
+    <header class="topbar">
+      <img class="brand-icon" id="brand-icon" src="" alt="" aria-hidden="true">
+      <div class="brand-text">
+        <div class="brand-name" id="brand-name"></div>
+        <div class="brand-desc" id="brand-desc"></div>
+      </div>
+      <button class="icon-btn" id="btn-menu" type="button" aria-haspopup="menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M5 7h14M5 12h14M5 17h14"></path>
+        </svg>
+        <span class="sr-only" data-i18n="menu.open"></span>
+      </button>
+    </header>
+
+    <div class="sheet-backdrop hidden" id="sheet-backdrop"></div>
+    <div class="sheet hidden" id="sheet" role="menu" aria-labelledby="btn-menu">
+      <button class="sheet-item" id="btn-new" type="button" role="menuitem" data-i18n="menu.newChat"></button>
+      <button class="sheet-item" id="btn-about" type="button" role="menuitem" data-i18n="menu.about"></button>
+      <button class="sheet-item" id="btn-reload" type="button" role="menuitem" data-i18n="menu.reload"></button>
+      <a class="sheet-item" id="btn-logout" href="/admin/logout" role="menuitem" data-i18n="menu.logout"></a>
+    </div>
+
+    <main class="thread" id="thread" aria-live="polite">
+      <!-- 空态：文案全部走 i18n，示例问题也来自 i18n，不写死 -->
+      <div class="empty" id="empty">
+        <div class="empty-title" id="empty-title"></div>
+        <div class="empty-hint" data-i18n="empty.hint"></div>
+        <div class="chips" id="chips"></div>
+      </div>
+    </main>
+
+    <div class="offline hidden" id="offline" data-i18n="offline.banner"></div>
+
+    <div class="error-bar hidden" id="error-bar" role="alert">
+      <span id="error-text"></span>
+      <button class="error-close" id="error-close" type="button" aria-label="×">×</button>
+    </div>
+
+    <form class="composer" id="composer" autocomplete="off">
+      <textarea class="input" id="input" rows="1"
+                data-i18n-placeholder="composer.placeholder" maxlength="8000"></textarea>
+      <button class="send-btn" id="btn-send" type="submit" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"></path>
+        </svg>
+        <span class="sr-only" data-i18n="composer.send"></span>
+      </button>
+      <button class="send-btn stop-btn hidden" id="btn-stop" type="button">
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <rect x="7" y="7" width="10" height="10" rx="2"></rect>
+        </svg>
+        <span class="sr-only" data-i18n="composer.stop"></span>
+      </button>
+    </form>
+  </div>
+
+  <script type="module" src="/m/app.js"></script>
+</body>
+</html>

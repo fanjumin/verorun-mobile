@@ -1,0 +1,41 @@
+{
+  "_meta": {
+    "locale": "zh-CN",
+    "note": "移动端 UI 文案。品牌名/图标/主题色不在此文件，来自 GET /m/brand。占位符用 {name} 形式，由 app.js 的 t() 替换。"
+  },
+
+  "gate.title": "需要先登录",
+  "gate.desc": "登录后即可在此设备上与智能体对话。",
+  "gate.action": "去登录",
+
+  "menu.open": "菜单",
+  "menu.newChat": "新对话",
+  "menu.about": "关于",
+  "menu.reload": "刷新",
+  "menu.logout": "退出登录",
+
+  "empty.title": "有什么可以帮你？",
+  "empty.hint": "直接说需求，越具体越好。",
+  "empty.chip1": "帮我梳理今天的重点",
+  "empty.chip2": "把这段内容整理成要点",
+  "empty.chip3": "给我一个执行方案",
+
+  "composer.placeholder": "发消息…",
+  "composer.send": "发送",
+  "composer.stop": "停止",
+
+  "offline.banner": "当前处于离线状态，恢复网络后可继续。",
+
+  "error.generic": "出错了，请稍后重试。",
+  "error.network": "网络中断，请检查连接。",
+  "error.auth": "登录已失效，请重新登录。",
+  "error.empty": "本轮没有返回内容。",
+
+  "notice.newChatConfirm": "开始新对话？当前对话记录将被清空。",
+  "notice.newChatDone": "已开始新对话。",
+  "notice.about": "{name} · 移动版 {version}",
+  "notice.stopped": "已停止生成。",
+
+  "action.ok": "确定",
+  "action.cancel": "取消"
+}

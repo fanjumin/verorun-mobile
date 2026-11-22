@@ -1,0 +1,16 @@
+{
+  "name": "verorun-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VeroRun 移动端（PWA）前端仓 — 零品牌硬编码，构建产物同步进核心仓 admin/static/mobile/",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "sync": "node scripts/sync.mjs",
+    "preview": "node scripts/preview.mjs",
+    "check": "node --check src/app.js && node --check src/sw.js && node --check scripts/sync.mjs && node --check scripts/preview.mjs"
+  }
+}

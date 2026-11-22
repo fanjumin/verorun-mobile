@@ -1,0 +1,155 @@
+# verorun-mobile
+
+VeroRun 移动端（PWA）前端仓。手机浏览器打开 `https://<核心仓域名>/m/` 即用，可「添加到主屏幕」，
+不经过应用商店、不需要二次审核、不发版即可更新。
+
+它只负责**界面**；对话、Agent、知识库、登录全部由核心仓（`VeroRun`）提供。
+两者通过两个约定耦合，别无其他：
+
+| 约定 | 方向 | 说明 |
+| --- | --- | --- |
+| `GET /m/brand` | 本仓 ← 核心仓 | 品牌名 / 描述 / 图标 / 主题色 |
+| `POST /admin/agent-matrix/chat/stream` | 本仓 → 核心仓 | SSE 流式对话（带 `sso_token` cookie） |
+
+---
+
+## 一、为什么单独一个仓
+
+核心仓是 Python 服务，桌面仓是 Electron 壳，移动端是纯静态资源。
+三者发版节奏完全不同：移动端改一个像素不该牵动 Python 依赖。分仓后：
+
+- 本仓只管 `src/` 与构建，`npm run sync` 把产物拷进核心仓 `admin/static/mobile/`；
+- 核心仓的 `admin/routes/mobile.py` 只认那一个目录，**不反向依赖本仓**；
+- 核心仓的 `.gitignore` 忽略 `admin/static/mobile/`，产物不污染它的提交历史。
+
+---
+
+## 二、目录
+
+```
+src/
+  index.html          结构。所有可见文案留空，由 JS 注入
+  app.css             样式。只消费 CSS 变量，不写死品牌色
+  app.js              逻辑。品牌拉取 / i18n / SSE 流式 / 本地会话
+  sw.js               Service Worker。只缓存 /m/ 下的壳
+  i18n/
+    zh-CN.json        中文文案
+    en.json           英文文案
+scripts/
+  sync.mjs            同步到核心仓 admin/static/mobile/
+  preview.mjs         本地预览（零依赖，带假 SSE 回放）
+```
+
+没有 `node_modules`，没有构建步骤——`src/` 就是产物。少一层工具链，少一类「本地能跑线上白屏」。
+
+---
+
+## 三、命令
+
+```bash
+node scripts/preview.mjs          # http://127.0.0.1:8788/m/  看界面，无需核心仓
+node scripts/sync.mjs             # 同步进 ../VeroRun/admin/static/mobile/
+node scripts/sync.mjs --target D:/Sites/VeroRun
+npm run check                     # 语法检查
+```
+
+预览服务器会用核心仓里**真实的** `static/brand/<profile>/brand.json` 与 `i18n/*.yml`，
+所以换品牌后能立刻看到效果；对话部分是假的 SSE 回放，只为验收流式渲染与排版。
+
+---
+
+## 四、零硬编码：三条硬规矩
+
+### 1. 品牌不写死
+
+页面里没有一处 `Tarka`。名称、描述、图标、主题色全部来自 `GET /m/brand`：
+
+```
+system_config.brand_profile = tarka
+        ↓
+static/brand/tarka/brand.json   ← 图标文件名、主题色、i18n key
+        ↓
+i18n/zh-CN.yml: brand.tarka.name = Tarka
+        ↓
+GET /m/brand  →  { name, description, theme_color, icons }
+        ↓
+app.js 注入 document.title / meta / CSS 变量
+```
+
+换品牌 = 在核心仓新建 `static/brand/<id>/` + 补 3 个 i18n key + 改一行 `system_config`。
+**本仓一行代码都不用动。** 详见核心仓 `static/brand/README.md`。
+
+`index.html` 的 `<title>`、`<meta name="theme-color">`、图标 `<link>` 都是空的——写死任何一个，
+「一个仓服务多个品牌」就失效了。
+
+### 2. 文案走 i18n
+
+`src/i18n/*.json` 里没有一句文案出现在 `.js` 里。取词失败时依次退到英文、再退到 key 本身：
+宁可界面上露出 `empty.title`，也不要空白——空白会让问题变成「页面是不是挂了」。
+
+### 3. manifest 由服务端生成
+
+`/m/manifest.webmanifest` 是动态路由，不是静态文件。静态 manifest 会把 `name` 与
+`theme_color` 钉在磁盘上，正好是要消灭的硬编码。
+
+---
+
+## 五、SSE 协议（改动前必读）
+
+`POST /admin/agent-matrix/chat/stream` 的帧有三种，**正文那一种是 JSON 字符串，不是对象**：
+
+```
+data: {"type":"run_start","run_id":"abc123"}   ← 首个事件；取消要靠它
+data: {"role":"assistant"}                     ← 标记帧，忽略
+data: "文本片段"                                ← 注意：JSON 字符串
+data: {"type":"cancelled"}
+data: [DONE]
+```
+
+`handleFrame()` 里必须先 `typeof parsed === 'string'`，否则正文会被当成对象丢掉，
+表现是「一直在转圈、一个字都不出」。
+
+停止按钮做两件事：先 `POST /agent/cancel {run_id}`（让后端真的停、不烧 token），
+再 `abort()` 断流。只断流不通知后端，服务端会继续把这一轮跑完。
+
+---
+
+## 六、会话存在哪
+
+存在**这台手机上**（`localStorage`）。后端 `/chat/stream` 是无状态接口，上下文由前端把
+`history` 一起带上去，所以：
+
+- 换手机 = 换会话，不会串台；
+- 清空浏览器数据 = 丢上下文，符合直觉；
+- 一轮回答为空时不入库，避免上下文里出现空 assistant 消息。
+
+---
+
+## 七、PWA 注意事项
+
+1. **页面地址必须是 `/m/`（带尾斜杠）**。Service Worker 的 scope `/m/` 不覆盖 `/m` 本身，
+   页面停在 `/m` 会「SW 装上了、离线还是白屏」且不报错。核心仓已做 302。
+2. **改完静态资源要抬 `src/sw.js` 的 `CACHE` 版本号**，否则已装机的 PWA 仍读旧缓存。
+   （开发时踩过一次：改了 CSS 页面没变，排查半天，就是 SW 缓存。）
+3. **局域网 http 下没有 SW**：非安全上下文不注册 Service Worker，页面照常可用，
+   只是不能离线、不能「添加到主屏幕」。要完整体验得给核心仓配 https
+   （或 `localhost` 转发），这也是 `docs/mobile-agent-pwa-plan.md` 里 M3 的内容。
+4. `/admin/**` 不进缓存——接口与登录页被缓存层搅一次就很难查。
+
+---
+
+## 八、登录
+
+未登录时不静默失败，直接给登录门，跳 `/admin/login?redirect=%2Fm%2F`。
+登录成功回到 `/m/`。凭据是核心仓的 `sso_token` cookie（HttpOnly，7 天）。
+
+---
+
+## 九、和微信通道的关系
+
+互补，不是替代：
+
+- 微信 ClawBot：手机上「不用装东西」的入口，受平台限制（10 条主动推送/人/24h、品牌文案不可控）；
+- 本 PWA：自有品牌、无配额、可离线壳、可推送（后续接 Web Push）。
+
+两者共用同一个核心仓、同一套 Agent，不重复建设。

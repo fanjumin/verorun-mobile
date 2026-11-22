@@ -1,0 +1,248 @@
+#!/usr/bin/env node
+/* ============================================================
+ * 本地预览服务器（零依赖，仅用于开发/验收）
+ *
+ * 它不替代核心仓，只做三件事：
+ *   1. 把 src/ 当成 /m/ 目录发出去，样式与交互立刻可见；
+ *   2. 从核心仓读 static/brand/<profile>/brand.json 与 i18n/*.yml，
+ *      让 /m/brand 返回**真实**品牌配置 —— 预览到的就是换品牌后的样子；
+ *   3. 用假的 SSE 回放一段回答，用来验收流式渲染、停止、错误条。
+ *
+ * 用法：
+ *   node scripts/preview.mjs                 # http://127.0.0.1:8788/m/
+ *   node scripts/preview.mjs --port 9000 --profile tarka
+ *
+ * 注意：这里不校验登录，所以不会出现登录门。真机上未登录会被 /m 的
+ * authProbe 拦到 /admin/login。
+ * ============================================================ */
+
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(HERE, '..');
+const SRC = path.join(REPO, 'src');
+
+function arg(name, fallback) {
+  const i = process.argv.indexOf(`--${name}`);
+  if (i >= 0 && process.argv[i + 1]) return process.argv[i + 1];
+  const eq = process.argv.find((a) => a.startsWith(`--${name}=`));
+  if (eq) return eq.slice(name.length + 3);
+  return fallback;
+}
+
+const PORT = Number(arg('port', process.env.PREVIEW_PORT || 8788));
+const PROFILE = arg('profile', process.env.BRAND_PROFILE || 'tarka');
+const CORE = path.resolve(arg('core', process.env.VERORUN_CORE || path.join(REPO, '..', 'VeroRun')));
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+};
+
+/* ---------- 极简 i18n 读取：只认 `'key': 'value'` 这种扁平行 ---------- */
+async function loadLocale(locale) {
+  const file = path.join(CORE, 'i18n', `${locale}.yml`);
+  try {
+    const text = await readFile(file, 'utf8');
+    const dict = {};
+    for (const line of text.split('\n')) {
+      const m = /^\s*'([^']+)'\s*:\s*'(.*)'\s*$/.exec(line)
+        || /^\s*([\w.\-]+)\s*:\s*'?(.*?)'?\s*$/.exec(line);
+      if (m) dict[m[1]] = m[2].replace(/''/g, "'");
+    }
+    return dict;
+  } catch (_) {
+    return {};
+  }
+}
+
+async function buildBrand(locale) {
+  const dir = path.join(CORE, 'static', 'brand', PROFILE);
+  const raw = JSON.parse(await readFile(path.join(dir, 'brand.json'), 'utf8'));
+  const dict = await loadLocale(locale || 'zh-CN');
+  const t = (key, fallback) => (key && dict[key]) || fallback || '';
+  const prefix = `/static/brand/${PROFILE}/`;
+  const icons = {};
+  for (const [size, name] of Object.entries(raw.icons || {})) {
+    if (typeof name === 'string' && name.trim()) icons[String(size)] = prefix + name.trim();
+  }
+  return {
+    id: raw.id || PROFILE,
+    name: t(raw.name_key) || raw.id || PROFILE,
+    short_name: t(raw.short_name_key) || t(raw.name_key) || raw.id || PROFILE,
+    description: t(raw.description_key, ''),
+    theme_color: raw.theme_color || '#334155',
+    background_color: raw.background_color || '#f6f7f8',
+    icon_url: icons['192'] || icons['512'] || '',
+    icons,
+  };
+}
+
+/* ---------- 假回答：故意覆盖标题/列表/行内代码/代码块 ---------- */
+function mockReply(locale) {
+  if (String(locale).startsWith('zh')) {
+    return [
+      '这是**预览模式**的示例回答，用来验证流式渲染与排版。',
+      '',
+      '### 验证清单',
+      '- 标题、列表、行内 `code` 都能正确显示',
+      '- 代码块横向滚动、不撑破气泡',
+      '- 流式过程中光标跟随，停止按钮可中断',
+      '',
+      '```js',
+      "fetch('/admin/agent-matrix/chat/stream', { method: 'POST' })",
+      '```',
+      '',
+      '> 接入真实后端后，这里会换成模型的输出。',
+    ].join('\n');
+  }
+  return [
+    'This is a **preview-mode** sample answer, used to verify streaming and layout.',
+    '',
+    '### Checklist',
+    '- Headings, lists and inline `code` render correctly',
+    '- Code blocks scroll horizontally without breaking the bubble',
+    '- The caret follows the stream and the stop button interrupts',
+    '',
+    '```js',
+    "fetch('/admin/agent-matrix/chat/stream', { method: 'POST' })",
+    '```',
+    '',
+    '> Once wired to the real backend, this becomes model output.',
+  ].join('\n');
+}
+
+function sendJSON(res, data, status = 200, type = 'application/json; charset=utf-8') {
+  const body = Buffer.from(JSON.stringify(data), 'utf8');
+  res.writeHead(status, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
+async function sendFile(res, file) {
+  try {
+    const body = await readFile(file);
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+      'Content-Length': body.length,
+      'Cache-Control': 'no-store',
+    });
+    res.end(body);
+  } catch (_) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('not found');
+  }
+}
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  const p = decodeURIComponent(url.pathname);
+
+  if (p === '/m') { res.writeHead(302, { Location: '/m/' }); res.end(); return; }
+  if (p === '/m/') return sendFile(res, path.join(SRC, 'index.html'));
+
+  if (p === '/m/brand') {
+    try {
+      return sendJSON(res, await buildBrand(url.searchParams.get('locale')));
+    } catch (err) {
+      return sendJSON(res, { error: `brand.json 读取失败: ${err.message}` }, 500);
+    }
+  }
+
+  if (p === '/m/manifest.webmanifest') {
+    try {
+      const b = await buildBrand(url.searchParams.get('locale'));
+      const icons = Object.entries(b.icons)
+        .filter(([size]) => /^\d+$/.test(size))
+        .map(([size, src]) => ({ src, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any' }));
+      return sendJSON(res, {
+        name: b.name, short_name: b.short_name, description: b.description,
+        start_url: '/m/', scope: '/m/', display: 'standalone',
+        background_color: b.background_color, theme_color: b.theme_color, icons,
+      }, 200, 'application/manifest+json');
+    } catch (err) {
+      return sendJSON(res, { error: err.message }, 500);
+    }
+  }
+
+  if (p.startsWith('/static/brand/')) {
+    return sendFile(res, path.join(CORE, p.replace(/^\//, '')));
+  }
+
+  // 登录探针：预览模式恒为已登录
+  if (p === '/admin/agent-matrix/chat/history') return sendJSON(res, { success: true, data: [] });
+
+  if (p === '/admin/agent-matrix/agent/cancel') {
+    await readBody(req);
+    return sendJSON(res, { success: true, found: true });
+  }
+
+  if (p === '/admin/agent-matrix/chat/stream') {
+    const raw = await readBody(req);
+    let locale = 'zh-CN';
+    try { locale = JSON.parse(raw).locale || locale; } catch (_) {}
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'X-Accel-Buffering': 'no',
+      Connection: 'keep-alive',
+    });
+    const runId = Math.random().toString(16).slice(2);
+    res.write(`data: ${JSON.stringify({ type: 'run_start', run_id: runId })}\n\n`);
+    res.write('data: {"role":"assistant"}\n\n');
+
+    const text = mockReply(url.searchParams.get('lang') || locale);
+    let i = 0;
+    let closed = false;
+    req.on('close', () => { closed = true; });
+
+    const timer = setInterval(() => {
+      if (closed) { clearInterval(timer); return; }
+      if (i >= text.length) {
+        clearInterval(timer);
+        res.write('data: [DONE]\n\n');
+        res.end();
+        return;
+      }
+      const step = 2 + Math.floor(Math.random() * 5);
+      // 与真实后端一致：正文是 JSON **字符串**帧
+      res.write(`data: ${JSON.stringify(text.slice(i, i + step))}\n\n`);
+      i += step;
+    }, 45);
+    return;
+  }
+
+  if (p.startsWith('/m/')) {
+    const rel = p.slice(3);
+    const file = path.resolve(SRC, rel);
+    if (!file.startsWith(SRC)) { res.writeHead(403); res.end(); return; }
+    return sendFile(res, file);
+  }
+
+  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('not found');
+});
+
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`预览已启动：http://127.0.0.1:${PORT}/m/`);
+  console.log(`  品牌配置：${PROFILE}（读自 ${path.join(CORE, 'static', 'brand', PROFILE, 'brand.json')}）`);
+  if (!existsSync(path.join(CORE, 'static', 'brand', PROFILE, 'brand.json'))) {
+    console.log('  ⚠ 没找到 brand.json，/m/brand 会返回 500');
+  }
+});

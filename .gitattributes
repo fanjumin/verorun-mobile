@@ -1,0 +1,4 @@
+# 纯前端静态资源，统一 LF：Windows 上 core.autocrlf 会把它们转成 CRLF，
+# 同步进核心仓后与 SW 缓存比对容易出现「内容没变但哈希变了」的假差异。
+* text=auto eol=lf
+*.png binary
