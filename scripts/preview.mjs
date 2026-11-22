@@ -122,6 +122,54 @@ function mockReply(locale) {
 }
 
 
+
+/* ---------- 产物（交付物）mock ----------
+ * 真实接口在 agent_matrix/routes.py：列表 / 正文 / 预览(200|202|503) / 下载。
+ * 这里造四种形态，正好覆盖前端的四条分支：md 渲染、优先 md、转 PDF、转不了。
+ */
+function tinyPdf(lines) {
+  const content = 'BT /F1 16 Tf 36 170 Td (' + lines.join(') Tj 0 -24 Td (') + ') Tj ET';
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 220] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets = [];
+  objs.forEach((body, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  offsets.forEach((o) => { out += String(o).padStart(10, '0') + ' 00000 n \n'; });
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(out, 'latin1');
+}
+
+const ARTIFACT_MD = [
+  '# 算力与半导体：今日复盘',
+  '',
+  '## 结论',
+  '',
+  '- 需求端：**订单能见度**延长到 Q2',
+  '- 供给端：先进封装仍是瓶颈',
+  '',
+  '| 指标 | 今日 | 昨日 |',
+  '| --- | --- | --- |',
+  '| 板块涨幅 | +2.1% | -0.4% |',
+  '| 成交额（亿） | 318 | 276 |',
+].join('\n');
+
+const ARTIFACTS = [
+  { id: 'demo-md', title: '算力与半导体：今日复盘', formats: ['md'], available_formats: ['md'], created_at: '2026-11-22T20:41:00' },
+  { id: 'demo-full', title: '估值表（md + 表格 + 幻灯）', formats: ['md', 'xlsx', 'pptx'], available_formats: ['md', 'xlsx', 'pptx'], created_at: '2026-11-22T19:12:00' },
+  { id: 'demo-xlsx', title: '只读表格：三表联动', formats: ['xlsx'], available_formats: ['xlsx'], created_at: '2026-11-21T15:03:00' },
+  { id: 'demo-pptx', title: '转不了的幻灯（演示 503）', formats: ['pptx'], available_formats: ['pptx'], created_at: '2026-11-20T09:30:00' },
+];
+
 /* ---------- 预览用的内存文件表（仅 dev） ----------
  * 真实后端把文件落到 outputs/inbox/；预览服务器不碰磁盘，只放内存，
  * 用来验证「上传 → 气泡 → 点开预览」整条链路。
@@ -318,6 +366,16 @@ const server = http.createServer(async (req, res) => {
         clearInterval(timer);
         res.write('data: [DONE]\n\n');
         res.end();
+        // 模拟「这一轮桌面端生成了一个文件」：下一轮列表里会多一条，
+        // 前端据此在气泡下面挂「本轮生成 1 个产物」
+        const n = ARTIFACTS.filter((a) => a.id.startsWith('demo-new-')).length + 1;
+        ARTIFACTS.unshift({
+          id: `demo-new-${Date.now()}`,
+          title: `本轮生成：临时报告 #${n}`,
+          formats: ['md'],
+          available_formats: ['md'],
+          created_at: new Date().toISOString(),
+        });
         return;
       }
       const step = 2 + Math.floor(Math.random() * 5);
@@ -328,6 +386,40 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+
+
+  if (p === '/admin/agent-matrix/api/deliverables') {
+    return sendJSON(res, { success: true, data: { items: ARTIFACTS }, message: 'ok' });
+  }
+
+  let am = /^\/admin\/agent-matrix\/api\/deliverables\/([^/]+)\/(text|preview\/([a-z]+)|download\/([a-z]+))$/.exec(p);
+  if (am) {
+    const id = am[1];
+    const item = ARTIFACTS.find((x) => x.id === id);
+    if (!item) return sendJSON(res, { success: false, error: 'not found' }, 404);
+    if (am[2] === 'text') {
+      if (!item.available_formats.includes('md')) return sendJSON(res, { success: false, error: 'no md' }, 404);
+      return sendJSON(res, { success: true, data: { id, title: item.title, content: ARTIFACT_MD }, message: 'ok' });
+    }
+    if (am[3]) {
+      const fmt = am[3];
+      if (fmt === 'pptx') return sendJSON(res, { success: false, error: 'preview not available' }, 503);
+      const pdf = tinyPdf([item.title, 'rendered by preview mock', 'format: ' + fmt]);
+      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': pdf.length, 'Cache-Control': 'no-store' });
+      res.end(req.method === 'HEAD' ? undefined : pdf);
+      return;
+    }
+    if (am[4]) {
+      const body = Buffer.from(ARTIFACT_MD, 'utf8');
+      res.writeHead(200, {
+        'Content-Type': 'text/markdown; charset=utf-8',
+        'Content-Length': body.length,
+        'Content-Disposition': `attachment; filename="${id}.md"`,
+      });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return;
+    }
+  }
 
   // 语音资源：预览服务器从核心仓 admin/static/asr/ 直接下发，测的是真实引擎与模型
   if (p === '/m/asr/info') {

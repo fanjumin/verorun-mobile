@@ -28,6 +28,10 @@ const API = {
   upload: '/admin/agent-matrix/files/upload',
   raw: '/admin/agent-matrix/files/raw',
   asrInfo: '/m/asr/info',
+  artifacts: '/admin/agent-matrix/api/deliverables',
+  artifactText: (id) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/text`,
+  artifactPreview: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/preview/${encodeURIComponent(fmt)}`,
+  artifactDownload: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/download/${encodeURIComponent(fmt)}`,
   authProbe: '/admin/agent-matrix/chat/history',
   login: '/admin/login?redirect=%2Fm%2F',
 };
@@ -76,6 +80,10 @@ const el = {
   previewBody: $('preview-body'),
   previewClose: $('preview-close'),
   previewDownload: $('preview-download'),
+  artifacts: $('artifacts'),
+  artifactsBody: $('artifacts-body'),
+  artifactsClose: $('artifacts-close'),
+  artifactsReload: $('artifacts-reload'),
   btnSend: $('btn-send'),
   btnStop: $('btn-stop'),
   btnMenu: $('btn-menu'),
@@ -664,6 +672,9 @@ async function submit() {
     runtime.abort = null;
     setBusy(false);
     saveHistory(true);
+
+    // 这一轮桌面端可能生成了文件；有就在气泡下面挂入口（不阻塞 UI）
+    if (assistantRecord.content.trim()) announceNewArtifacts(bubble);
   }
 }
 
@@ -1132,6 +1143,218 @@ function insertText(text) {
   el.input.focus();
 }
 
+
+/* ============================================================
+ * 产物浏览
+ *
+ * 桌面端 Agent 在对话里生成的东西（研报 md / 表格 xlsx / 幻灯 pptx）登记在
+ * /api/deliverables。手机端只做「看」：列表、正文、转好的 PDF 预览、下载。
+ *
+ * 三种预览形态由后端决定，前端不猜：
+ *   md          → /text 拿正文，本地渲染
+ *   xlsx / pptx → /preview/<fmt> 后端转 PDF：200 好、202 转着呢、503 转不了
+ * ============================================================ */
+
+const ARTIFACTS = { items: [], seen: new Set(), loaded: false };
+
+async function fetchArtifacts() {
+  try {
+    const res = await fetch(API.artifacts, { credentials: 'same-origin', cache: 'no-store' });
+    if (res.status === 401 || res.status === 403) { showGate(); return null; }
+    if (!res.ok) return null;
+    const data = await res.json();
+    const items = (data && data.data && data.data.items) || [];
+    ARTIFACTS.items = items;
+    ARTIFACTS.loaded = true;
+    return items;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** 首屏把已有产物全部标记为「见过」，否则第一次进对话会把历史产物当成新生成的 */
+async function primeArtifacts() {
+  const items = await fetchArtifacts();
+  if (items) items.forEach((it) => ARTIFACTS.seen.add(it.id));
+}
+
+function artifactFormats(item) {
+  return (item.available_formats && item.available_formats.length
+    ? item.available_formats
+    : item.formats || []);
+}
+
+function artifactDate(item) {
+  const raw = String(item.created_at || '');
+  return raw ? raw.replace('T', ' ').slice(0, 16) : '';
+}
+
+function artifactIconSvg(fmt) {
+  const common = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"';
+  if (fmt === 'xlsx') {
+    return `<svg ${common}><rect x="3.5" y="4.5" width="17" height="15" rx="2"></rect><path d="M3.5 9.5h17M9 9.5v10"></path></svg>`;
+  }
+  if (fmt === 'pptx') {
+    return `<svg ${common}><rect x="3.5" y="4.5" width="17" height="11" rx="2"></rect><path d="M12 15.5V19M8.5 19h7"></path></svg>`;
+  }
+  return `<svg ${common}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>`;
+}
+
+function renderArtifactList() {
+  el.artifactsBody.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.className = 'art-list';
+
+  if (!ARTIFACTS.items.length) {
+    const note = document.createElement('div');
+    note.className = 'preview-note';
+    note.textContent = ARTIFACTS.loaded ? t('artifacts.empty') : t('artifacts.loading');
+    wrap.appendChild(note);
+    el.artifactsBody.appendChild(wrap);
+    return;
+  }
+
+  ARTIFACTS.items.forEach((item) => {
+    const formats = artifactFormats(item);
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'art-row';
+
+    const icon = document.createElement('div');
+    icon.className = 'art-icon';
+    icon.innerHTML = artifactIconSvg(formats[0]);
+    row.appendChild(icon);
+
+    const main = document.createElement('div');
+    main.className = 'art-main';
+    const title = document.createElement('div');
+    title.className = 'art-title';
+    title.textContent = item.title || item.id;
+    const meta = document.createElement('div');
+    meta.className = 'art-meta';
+    meta.textContent = [formats.join(' · '), artifactDate(item)].filter(Boolean).join('  ');
+    main.appendChild(title);
+    main.appendChild(meta);
+    row.appendChild(main);
+
+    const go = document.createElement('span');
+    go.className = 'art-go';
+    go.textContent = '›';
+    row.appendChild(go);
+
+    row.addEventListener('click', () => openArtifact(item));
+    wrap.appendChild(row);
+  });
+
+  el.artifactsBody.appendChild(wrap);
+}
+
+async function openArtifactsPanel() {
+  el.artifacts.classList.remove('hidden');
+  renderArtifactList();
+  const items = await fetchArtifacts();
+  if (items) {
+    items.forEach((it) => ARTIFACTS.seen.add(it.id));
+    renderArtifactList();
+  } else {
+    renderArtifactList();
+  }
+}
+
+function closeArtifacts() {
+  el.artifacts.classList.add('hidden');
+  el.artifactsBody.innerHTML = '';
+}
+
+/** 打开一份产物：md 直接渲染，xlsx/pptx 走后端转 PDF（200/202/503 三态） */
+async function openArtifact(item) {
+  const formats = artifactFormats(item);
+  const fmt = formats.includes('md') ? 'md' : formats[0];
+  if (!fmt) return;
+
+  el.previewTitle.textContent = item.title || item.id;
+  el.previewDownload.setAttribute('href', API.artifactDownload(item.id, fmt));
+  el.previewDownload.setAttribute('download', '');
+  el.preview.classList.remove('hidden');
+  previewNote(t('preview.loading'));
+
+  if (fmt === 'md') {
+    try {
+      const res = await fetch(API.artifactText(item.id), { credentials: 'same-origin' });
+      if (res.status === 401 || res.status === 403) { showGate(); return; }
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      const content = (data && data.data && data.data.content) || '';
+      const doc = document.createElement('div');
+      doc.className = 'doc';
+      doc.innerHTML = renderMarkdown(content);
+      el.previewBody.innerHTML = '';
+      el.previewBody.appendChild(doc);
+    } catch (_) {
+      previewNote(t('preview.failed'));
+    }
+    return;
+  }
+
+  // xlsx / pptx：先用 HEAD 探状态，避免把 202/503 的 JSON 直接塞进 iframe
+  const url = API.artifactPreview(item.id, fmt);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    let status = 0;
+    try {
+      const res = await fetch(url, { method: 'HEAD', credentials: 'same-origin' });
+      status = res.status;
+    } catch (_) {
+      status = 0;
+    }
+    if (status === 200) {
+      const frame = document.createElement('iframe');
+      frame.src = url;
+      el.previewBody.innerHTML = '';
+      el.previewBody.appendChild(frame);
+      return;
+    }
+    if (status === 202) {
+      previewNote(t('artifacts.converting'));
+      await new Promise((r) => setTimeout(r, 2500));
+      continue;
+    }
+    previewNote(t('preview.unsupported'));
+    return;
+  }
+  previewNote(t('artifacts.converting'));
+}
+
+/** 一轮回答结束后，看看这轮是不是新产出了文件；有就在气泡下面挂一排入口 */
+async function announceNewArtifacts(bubble) {
+  if (!bubble || !bubble.isConnected) return;
+  const items = await fetchArtifacts();
+  if (!items) return;
+  const fresh = items.filter((it) => !ARTIFACTS.seen.has(it.id));
+  items.forEach((it) => ARTIFACTS.seen.add(it.id));
+  if (!fresh.length) return;
+
+  const box = document.createElement('div');
+  box.className = 'art-inline';
+  const head = document.createElement('div');
+  head.className = 'art-inline-head';
+  head.textContent = fresh.length === 1
+    ? t('artifacts.newOne')
+    : t('artifacts.newMany', { n: fresh.length });
+  box.appendChild(head);
+
+  fresh.forEach((item) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'file-pill';
+    btn.innerHTML = `${iconSvg('file')}<span class="fname"></span>`;
+    btn.querySelector('.fname').textContent = item.title || item.id;
+    btn.addEventListener('click', () => openArtifact(item));
+    box.appendChild(btn);
+  });
+
+  bubble.appendChild(box);
+}
+
 /* ============================================================
  * 登录态
  * ============================================================ */
@@ -1210,6 +1433,8 @@ function bindUI() {
     handlePickedFiles(picked);
   });
   el.previewClose.addEventListener('click', closePreview);
+  el.artifactsClose.addEventListener('click', closeArtifacts);
+  el.artifactsReload.addEventListener('click', () => openArtifactsPanel());
   el.btnMic.addEventListener('click', toggleMic);
 
   el.btnMenu.addEventListener('click', () => {
@@ -1219,6 +1444,7 @@ function bindUI() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (!el.preview.classList.contains('hidden')) { closePreview(); return; }
+    if (!el.artifacts.classList.contains('hidden')) { closeArtifacts(); return; }
     closeSheet();
   });
 
@@ -1239,6 +1465,11 @@ function bindUI() {
       name: runtime.brand.name || runtime.brand.short_name || '',
       version: APP_VERSION,
     }));
+  });
+
+  $('btn-artifacts').addEventListener('click', () => {
+    closeSheet();
+    openArtifactsPanel();
   });
 
   $('btn-reload').addEventListener('click', () => {
@@ -1293,6 +1524,7 @@ async function boot() {
   syncSendState();
   registerSW();
   initAsr();          // 异步探测语音资源，ready 才显示麦克风
+  primeArtifacts();   // 历史产物标记为已见，避免被当成「本轮新生成」
 
   const authed = await checkAuth();
   if (!authed) { showGate(); return; }

@@ -48,5 +48,13 @@
   "voice.empty": "没听清，请再说一次。",
   "voice.denied": "麦克风未授权，请在浏览器设置里允许后重试。",
   "voice.failed": "语音识别失败。",
-  "voice.unsupported": "当前浏览器不支持录音。"
+  "voice.unsupported": "当前浏览器不支持录音。",
+  "menu.artifacts": "产物",
+  "artifacts.title": "产物",
+  "artifacts.reload": "刷新",
+  "artifacts.loading": "加载中…",
+  "artifacts.empty": "还没有产物。让桌面端生成点什么，这里就会出现。",
+  "artifacts.converting": "正在转换预览，首次打开需要十几秒…",
+  "artifacts.newOne": "本轮生成 1 个产物",
+  "artifacts.newMany": "本轮生成 {n} 个产物"
 }

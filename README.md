@@ -191,3 +191,17 @@ python tools/prepare_asr_assets.py                  # 没有则下载
 > 坑：`vosk-browser@0.0.8` 的 `KaldiRecognizer` **没有 `finalResult()`**。
 > 正确用法是 `acceptWaveform(buffer)` → `retrieveFinalResult()` → 监听 `result` 事件。
 > 桌面仓 `useSpeech.ts` 用的就是 `finalResult()`，所以那边本地识别一直是坏的（静默回落到服务器 ASR）。
+
+## 十二、产物浏览
+
+桌面端 Agent 生成的文件（研报 md / 表格 xlsx / 幻灯 pptx）登记在 `/api/deliverables`。
+手机端从菜单「产物」进入列表，点开即预览：
+
+- `md` → `/text` 取正文，本地渲染
+- `xlsx` / `pptx` → `/preview/<fmt>` 后端转 PDF：`200` 内嵌、`202` 转换中、`503` 改下载
+
+每轮对话结束后会拉一次列表做差集，有新产物就在回答下面挂「本轮生成 N 个产物」——
+不去解析模型输出里的链接（格式太杂，解析必然漏）。
+
+> 坑：预览前必须先用 `HEAD` 探状态。直接把 `/preview` 塞进 iframe，遇到 202/503
+> 用户看到的就是一段 JSON。

@@ -48,5 +48,13 @@
   "voice.empty": "Did not catch that — please try again.",
   "voice.denied": "Microphone permission denied. Allow it in browser settings.",
   "voice.failed": "Speech recognition failed.",
-  "voice.unsupported": "This browser cannot record audio."
+  "voice.unsupported": "This browser cannot record audio.",
+  "menu.artifacts": "Artifacts",
+  "artifacts.title": "Artifacts",
+  "artifacts.reload": "Refresh",
+  "artifacts.loading": "Loading…",
+  "artifacts.empty": "No artifacts yet. Ask the desktop agent to produce something.",
+  "artifacts.converting": "Converting for preview — first open takes a while…",
+  "artifacts.newOne": "1 artifact from this turn",
+  "artifacts.newMany": "{n} artifacts from this turn"
 }

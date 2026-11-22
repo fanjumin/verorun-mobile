@@ -66,6 +66,7 @@
     <div class="sheet-backdrop hidden" id="sheet-backdrop"></div>
     <div class="sheet hidden" id="sheet" role="menu" aria-labelledby="btn-menu">
       <button class="sheet-item" id="btn-new" type="button" role="menuitem" data-i18n="menu.newChat"></button>
+      <button class="sheet-item" id="btn-artifacts" type="button" role="menuitem" data-i18n="menu.artifacts"></button>
       <button class="sheet-item" id="btn-about" type="button" role="menuitem" data-i18n="menu.about"></button>
       <button class="sheet-item" id="btn-reload" type="button" role="menuitem" data-i18n="menu.reload"></button>
       <a class="sheet-item" id="btn-logout" href="/admin/logout" role="menuitem" data-i18n="menu.logout"></a>
@@ -125,6 +126,28 @@
         <span class="sr-only" data-i18n="composer.stop"></span>
       </button>
     </form>
+  </div>
+
+  <!-- 产物列表：桌面端 Agent 在对话过程中生成的文件都在这里 -->
+  <div class="preview hidden" id="artifacts" role="dialog" aria-modal="true">
+    <header class="preview-bar">
+      <button class="icon-btn" id="artifacts-close" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 5l-7 7 7 7"></path>
+        </svg>
+        <span class="sr-only" data-i18n="preview.close"></span>
+      </button>
+      <div class="preview-title" data-i18n="artifacts.title"></div>
+      <button class="icon-btn" id="artifacts-reload" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"></path>
+        </svg>
+        <span class="sr-only" data-i18n="artifacts.reload"></span>
+      </button>
+    </header>
+    <div class="preview-body" id="artifacts-body"></div>
   </div>
 
   <!-- 文件预览：md 直接渲染、html/pdf 走 iframe（服务端已加 CSP sandbox）、图片直显 -->
