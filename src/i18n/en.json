@@ -3,39 +3,32 @@
     "locale": "en",
     "note": "Mobile UI strings. Brand name / icons / theme color are NOT here — they come from GET /m/brand. Placeholders use {name} and are substituted by t() in app.js."
   },
-
   "gate.title": "Sign in required",
   "gate.desc": "Sign in to chat with the agent on this device.",
   "gate.action": "Sign in",
-
   "menu.open": "Menu",
   "menu.newChat": "New chat",
   "menu.about": "About",
   "menu.reload": "Reload",
   "menu.logout": "Sign out",
-
   "empty.title": "How can I help?",
   "empty.hint": "Just describe what you need — the more specific, the better.",
   "empty.chip1": "Outline today's priorities",
   "empty.chip2": "Turn this into key points",
   "empty.chip3": "Draft an action plan",
-
   "composer.placeholder": "Message…",
   "composer.send": "Send",
   "composer.stop": "Stop",
-
   "offline.banner": "You are offline. Your conversation will resume once the connection is back.",
-
   "error.generic": "Something went wrong. Please try again.",
   "error.network": "Connection lost. Please check your network.",
   "error.auth": "Your session expired. Please sign in again.",
   "error.empty": "No content returned for this turn.",
-
   "notice.newChatConfirm": "Start a new chat? The current transcript will be cleared.",
   "notice.newChatDone": "New chat started.",
   "notice.about": "{name} · Mobile {version}",
   "notice.stopped": "Generation stopped.",
-
   "action.ok": "OK",
-  "action.cancel": "Cancel"
+  "action.cancel": "Cancel",
+  "notice.insecure": "Opened over http — installing to the home screen requires https."
 }

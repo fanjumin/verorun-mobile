@@ -132,9 +132,12 @@ data: [DONE]
 2. **改完静态资源要抬 `src/sw.js` 的 `CACHE` 版本号**，否则已装机的 PWA 仍读旧缓存。
    （开发时踩过一次：改了 CSS 页面没变，排查半天，就是 SW 缓存。）
 3. **局域网 http 下没有 SW**：非安全上下文不注册 Service Worker，页面照常可用，
-   只是不能离线、不能「添加到主屏幕」。要完整体验得给核心仓配 https
-   （或 `localhost` 转发），这也是 `docs/mobile-agent-pwa-plan.md` 里 M3 的内容。
+   只是不能离线、不能「添加到主屏幕」——页面顶部会自动出一条提示条说明原因。
+   要完整体验就用核心仓的 `tools/lan_gateway.py` 起 HTTPS（自签 CA + 反向代理），
+   手机装一次 CA 即可，详见核心仓 `docs/mobile-lan-https.md`。
 4. `/admin/**` 不进缓存——接口与登录页被缓存层搅一次就很难查。
+5. 品牌图标在 `/static/brand/` 下，**不在 SW 作用域内**，所以 `sw.js` 在 install 阶段
+   按 `/m/brand` 的返回值预热进缓存，并在 fetch 里放行该前缀。少任何一半，离线时顶栏就是破图。
 
 ---
 

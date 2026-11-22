@@ -8,7 +8,7 @@
  * 版本号变更即触发更新：改完 app.js / app.css 记得抬 CACHE 版本。
  * ============================================================ */
 
-const CACHE = 'verorun-mobile-v1';
+const CACHE = 'verorun-mobile-v2';
 
 const SHELL = [
   '/m/',
@@ -23,6 +23,19 @@ self.addEventListener('install', (event) => {
     const cache = await caches.open(CACHE);
     // 逐个 add：单个 404 不该让整个安装失败（例如某语言包还没发）
     await Promise.all(SHELL.map((url) => cache.add(url).catch(() => {})));
+
+    // 品牌图标在 /static/brand/<profile>/ 下，**不在本 SW 的作用域内**，
+    // 运行时永远不会被接管 —— 不预热的话离线时顶栏就是一个破图标。
+    // 图标清单从 /m/brand 现取，不写死任何文件名。
+    try {
+      const res = await fetch('/m/brand', { cache: 'no-cache' });
+      if (res.ok) {
+        const brand = await res.json();
+        const urls = new Set([brand.icon_url, ...Object.values(brand.icons || {})]);
+        await Promise.all([...urls].filter(Boolean).map((u) => cache.add(u).catch(() => {})));
+      }
+    } catch (_) { /* 品牌接口不可用不影响装壳 */ }
+
     await self.skipWaiting();
   })());
 });
@@ -41,7 +54,10 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (!url.pathname.startsWith('/m/')) return;
+  // 品牌图标在 /static/brand/ 下，不在 /m/ 作用域里；不放行的话，
+  // 就算 install 阶段预热进缓存，也永远没有代码把它取出来用。
+  const handled = url.pathname.startsWith('/m/') || url.pathname.startsWith('/static/brand/');
+  if (!handled) return;
 
   // 导航请求：先网络（保证发版后能拿到新壳），断网再回缓存
   if (req.mode === 'navigate') {

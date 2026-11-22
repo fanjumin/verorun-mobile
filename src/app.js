@@ -70,6 +70,7 @@ const el = {
   sheet: $('sheet'),
   backdrop: $('sheet-backdrop'),
   offline: $('offline'),
+  insecure: $('insecure'),
   errorBar: $('error-bar'),
   errorText: $('error-text'),
   errorClose: $('error-close'),
@@ -214,8 +215,14 @@ function applyBrand() {
   if (icon192) el.metaFavicon.setAttribute('href', icon192);
   if (appleIcon) el.metaAppleIcon.setAttribute('href', appleIcon);
 
-  if (icon192) el.brandIcon.setAttribute('src', icon192);
-  else el.brandIcon.classList.add('hidden');
+  if (icon192) {
+    // 图标在 /static/ 下，不在 SW 作用域内；离线且没预热缓存时会 404。
+    // 与其显示一个破图标，不如整个隐藏。
+    el.brandIcon.addEventListener('error', () => el.brandIcon.classList.add('hidden'), { once: true });
+    el.brandIcon.setAttribute('src', icon192);
+  } else {
+    el.brandIcon.classList.add('hidden');
+  }
 
   el.brandName.textContent = name;
   el.brandDesc.textContent = brand.description || '';
@@ -775,6 +782,9 @@ function bindUI() {
   });
 
   if (!navigator.onLine) el.offline.classList.remove('hidden');
+
+  // http 下浏览器不注册 SW，用户会以为「添加到主屏幕」坏了。说清楚原因，别让人猜。
+  if (!window.isSecureContext) el.insecure.classList.remove('hidden');
 }
 
 /* ============================================================
