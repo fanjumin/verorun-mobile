@@ -75,6 +75,9 @@
       <button class="gate-btn ghost" id="pair-scan" type="button" data-i18n="pair.scan"></button>
     </form>
     <p class="pair-note hidden" id="pair-note" role="alert"></p>
+    <!-- 内购入口：brand.purchase_url 存在才显示（配对被付费闸拒绝时也复用它） -->
+    <a class="gate-btn ghost hidden" id="btn-purchase" target="_blank" rel="noreferrer"
+       data-i18n="pair.purchase"></a>
     <p class="pair-hint" id="pair-hint" data-i18n="pair.hint"></p>
   </section>
 

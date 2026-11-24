@@ -538,7 +538,10 @@ def main():
                       ('THEME_PRIMARY', brand['theme']['primary']),
                       # 联调开关：默认 false。生产包开它等于允许 adb 注入任意 JS
                       ('WEBVIEW_DEBUG',
-                       'true' if brand.get('webview_debug') else 'false')):
+                       'true' if brand.get('webview_debug') else 'false'),
+                      # ASR 资源内置开关：拦截 /m/asr/ 由壳 assets 直供（见 main 末段打包）
+                      ('ASR_BUILTIN',
+                       'true' if brand.get('asr', {}).get('builtin') else 'false')):
         src, n = re.subn(rf'(private static final String {name} = ")[^"]*(";)',
                          lambda m: m.group(1) + val + m.group(2), src)
         if n != 1:
@@ -588,6 +591,29 @@ def main():
     shutil.copyfile(unsigned, packed)
     with zipfile.ZipFile(packed, 'a', zipfile.ZIP_DEFLATED) as z:
         z.write(os.path.join(work, 'dex', 'classes.dex'), 'classes.dex')
+
+        # ---- ASR 内置资源（brand.json asr.builtin=true 时打进 assets/asr/）
+        # 位置约束：必须在 zipalign 之前（zipalign 的 -p 只对 .so 做 page 对齐，
+        # assets 无对齐要求）；未配置 builtin 的品牌完全跳过，包体与行为不变。
+        if brand.get('asr', {}).get('builtin'):
+            asr_src = os.path.join(brand['_dir'], 'asr')
+            if not os.path.isdir(asr_src):
+                die(f"brand.json 开了 asr.builtin 但缺少品牌资源目录：{asr_src}\n"
+                    f"  → 请把 vosk.js 与模型 tar.gz 放入该目录（可从内核 "
+                    f"admin/static/asr/ 复制）")
+            names = [fn for fn in sorted(os.listdir(asr_src))
+                     if not fn.startswith('.') and not fn.endswith('.md')]
+            if not names:
+                die(f'ASR 资源目录为空：{asr_src}')
+            total = 0
+            for fn in names:
+                p = os.path.join(asr_src, fn)
+                if not os.path.isfile(p):
+                    die(f'ASR 资源须为普通文件：{p}')
+                z.write(p, f'assets/asr/{fn}')
+                total += os.path.getsize(p)
+            log(f'ASR 内置资源 {len(names)} 个文件，共 {total / 1024 / 1024:.1f} MB'
+                f'（{", ".join(names)}）')
 
     aligned = os.path.join(work, 'aligned.apk')
     run([os.path.join(BT, 'zipalign.exe'), '-f', '-p', '4', packed, aligned])

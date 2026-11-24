@@ -46,9 +46,16 @@ public class MainActivity extends Activity {
     private static final String THEME_BG = "#101418";
     private static final String THEME_ON = "#FFFFFF";
     private static final String THEME_PRIMARY = "#2F6FEB";
+    /**
+     * ASR 资源内置开关（brand.json 的 asr.builtin，由 build.py 注入）。
+     * "true" 时拦截 HOME_HOST 的 /m/asr/<file>，assets 里有同名文件就地返回
+     * （断网可用、首次零下载）；未命中返回 null 放行走网络（内核下发，天然回落）。
+     */
+    private static final String ASR_BUILTIN = "false";
 
     private static final int REQ_FILE = 1001;
-    private static final int REQ_MIC = 1002;
+    /** WebView 采集类运行时权限（RECORD_AUDIO / CAMERA）共用一个请求码。 */
+    private static final int REQ_MEDIA = 1002;
     /** logcat 标签：现场排障 `adb logcat -s VeroRunShell` 直接看页面报错。 */
     private static final String TAG = "VeroRunShell";
     /**
@@ -106,6 +113,51 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return handleUrl(r.getUrl());
+            }
+
+            /**
+             * ASR 资源内置（方案 mobile-asr-builtin-plan-20261124 §A）：
+             * fetch/XHR 与文档请求一视同仁地在发往网络之前经过这里。
+             * 只拦截 HOME_HOST 域下的 /m/asr/<单段文件名>，按名字精确匹配
+             * assets/asr/ 里的内置文件；模型文件名自带版本号，内核换新模型后
+             * 拦截不命中自动回落网络下载——内置是保底，网络是更新。
+             */
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v,
+                                                              WebResourceRequest r) {
+                if (!"true".equals(ASR_BUILTIN)) {
+                    return null;
+                }
+                Uri u = r.getUrl();
+                if (u == null || !HOME_HOST.equals(u.getHost())) {
+                    return null;
+                }
+                java.util.List<String> seg = u.getPathSegments();  // /m/asr/<file>
+                if (seg.size() != 3 || !"m".equals(seg.get(0)) || !"asr".equals(seg.get(1))) {
+                    return null;
+                }
+                String name = seg.get(2);
+                // 只放行单段普通文件名：拒绝路径穿越与隐藏文件
+                if (name == null || name.isEmpty()
+                        || name.contains("/") || name.contains("\\")
+                        || name.startsWith(".")) {
+                    return null;
+                }
+                try {
+                    java.io.InputStream in = getAssets().open("asr/" + name);
+                    String mime = name.endsWith(".js") ? "application/javascript"
+                            : name.endsWith(".gz") ? "application/gzip"
+                            : "application/octet-stream";
+                    WebResourceResponse resp = new WebResourceResponse(mime, null, in);
+                    // 平台 API 签名就是 Map<String,String>（不是 List）
+                    java.util.Map<String, String> headers = new java.util.HashMap<>();
+                    headers.put("Cache-Control", "public, max-age=604800");
+                    resp.setResponseHeaders(headers);
+                    Log.i(TAG, "asr builtin hit: " + name);
+                    return resp;                       // 命中：assets 直供，不碰网络
+                } catch (Exception e) {
+                    return null;                       // 未命中：放行走网络（天然回落）
+                }
             }
 
             @Override
@@ -179,25 +231,40 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        boolean wantsAudio = false;
+                        // 语音输入要音频采集，扫码配对要相机采集——两种都放行，
+                        // 其余（地理位置等）一律拒绝。
+                        java.util.List<String> missing = new java.util.ArrayList<>();
                         for (String res : request.getResources()) {
+                            boolean wanted;
+                            String perm;
                             if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
-                                wantsAudio = true;
+                                wanted = true;
+                                perm = Manifest.permission.RECORD_AUDIO;
+                            } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
+                                wanted = true;
+                                perm = Manifest.permission.CAMERA;
+                            } else {
+                                continue;
+                            }
+                            if (Build.VERSION.SDK_INT >= 23
+                                    && checkSelfPermission(perm)
+                                            != PackageManager.PERMISSION_GRANTED
+                                    && !missing.contains(perm)) {
+                                missing.add(perm);
                             }
                         }
-                        if (!wantsAudio) {
-                            request.deny();
+                        if (missing.isEmpty()) {
+                            request.grant(request.getResources());
                             return;
                         }
-                        if (Build.VERSION.SDK_INT >= 23
-                                && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                                != PackageManager.PERMISSION_GRANTED) {
+                        // 缺哪个运行时权限就申请哪个（可能音频+相机一起缺）。
+                        // 先 deny 让页面这次失败，用户授权后 PWA 会在下一次
+                        // getUserMedia 重试——与录音链路的既有行为一致。
+                        request.deny();
+                        if (Build.VERSION.SDK_INT >= 23) {
                             requestPermissions(
-                                    new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
-                            request.deny();
-                            return;
+                                    missing.toArray(new String[0]), REQ_MEDIA);
                         }
-                        request.grant(request.getResources());
                     }
                 });
             }

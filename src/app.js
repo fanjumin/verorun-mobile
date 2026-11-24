@@ -131,6 +131,7 @@ const el = {
   pairCode: $('pair-code'),
   pairName: $('pair-name'),
   pairSubmit: $('pair-submit'),
+  purchaseBtn: $('btn-purchase'),
   pairNote: $('pair-note'),
   pairHint: $('pair-hint'),
   pairScan: $('pair-scan'),
@@ -2230,9 +2231,23 @@ function showPairError(msg) {
   el.pairNote.classList.remove('hidden');
 }
 
+// 内购入口：/m/brand 带 purchase_url 才亮出来（未付费被闸时的唯一出路）
+function setupPurchaseEntry() {
+  const url = String(runtime.brand && runtime.brand.purchase_url || '').trim();
+  const btn = el.purchaseBtn;
+  if (!btn) return;
+  if (!url) { btn.classList.add('hidden'); return; }
+  btn.href = url;
+  btn.classList.remove('hidden');
+}
+
 function pairErrorText(code) {
   if (code === 'instance_mismatch') return t('pair.mismatch');
   if (code === 'instance_offline') return t('pair.relayOffline');
+  if (code === 'mobile_requires_paid') {
+    setupPurchaseEntry();
+    return t('pair.requiresPaid');
+  }
   if (code === 'no_ed25519' || code === 'no-keypair') return t('pair.unsupported');
   return t('pair.failed');
 }
@@ -2309,7 +2324,42 @@ async function submitPair(event) {
  * 兼容旧格式：`...#pair=123456` 仍然可用（只填码，地址留空=当前源）。
  * ============================================================ */
 
-const SCAN = { detector: null, stream: null, timer: 0, running: false, busy: false };
+const SCAN = { detector: null, stream: null, timer: 0, running: false, busy: false,
+               canvas: null, ctx: null };
+
+/* jsQR 兜底：旧版 Android WebView 与 iOS Safari 没有 BarcodeDetector。
+ * vendored 纯 JS（src/vendor/jsQR.js，UMD 全局 window.jsQR），只在首次
+ * 需要时动态加载一次，原生检测器可用的浏览器完全不受影响。 */
+let jsQRPromise = null;
+function loadJsQR() {
+  if (window.jsQR) return Promise.resolve(window.jsQR);
+  if (!jsQRPromise) {
+    jsQRPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = '/m/vendor/jsQR.js';
+      s.onload = () => (window.jsQR ? resolve(window.jsQR)
+                                     : reject(new Error('jsqr-no-global')));
+      s.onerror = () => { jsQRPromise = null; reject(new Error('jsqr-load-failed')); };
+      document.head.appendChild(s);
+    });
+  }
+  return jsQRPromise;
+}
+
+/** jsQR 路径的取帧画布（尺寸跟视频流走）。 */
+function scanCanvas(video) {
+  if (!SCAN.canvas) {
+    SCAN.canvas = document.createElement('canvas');
+    SCAN.ctx = SCAN.canvas.getContext('2d', { willReadFrequently: true });
+  }
+  const w = video.videoWidth || 640;
+  const h = video.videoHeight || 480;
+  if (SCAN.canvas.width !== w || SCAN.canvas.height !== h) {
+    SCAN.canvas.width = w;
+    SCAN.canvas.height = h;
+  }
+  return SCAN.canvas;
+}
 
 function closeScan() {
   SCAN.running = false;
@@ -2360,18 +2410,32 @@ function applyPairPayload(text) {
 }
 
 async function openScan() {
-  if (!('BarcodeDetector' in window)) { showPairError(t('pair.scanUnsupported')); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     showPairError(t('pair.scanUnsupported'));
     return;
   }
-  try {
-    const formats = await window.BarcodeDetector.getSupportedFormats().catch(() => []);
-    if (formats.length && !formats.includes('qr_code')) {
+  // 原生 BarcodeDetector 优先；没有（老 WebView / iOS）或格式不全时
+  // 懒加载 jsQR 兜底，两条路径对用户行为完全一致。
+  let native = false;
+  if ('BarcodeDetector' in window) {
+    try {
+      const formats = await window.BarcodeDetector.getSupportedFormats().catch(() => []);
+      if (!formats.length || formats.includes('qr_code')) {
+        SCAN.detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+        native = true;
+      }
+    } catch (_) { /* 构造失败走兜底 */ }
+  }
+  if (!native) {
+    SCAN.detector = null;
+    try {
+      await loadJsQR();
+    } catch (_) {
       showPairError(t('pair.scanUnsupported'));
       return;
     }
-    SCAN.detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+  }
+  try {
     SCAN.stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' } },
       audio: false,
@@ -2395,8 +2459,22 @@ async function scanTick() {
   if (!SCAN.running || SCAN.busy) return;
   SCAN.busy = true;
   try {
-    const found = await SCAN.detector.detect(el.scanVideo);
-    const text = found && found.length ? (found[0].rawValue || '') : '';
+    let text = '';
+    if (SCAN.detector) {
+      const found = await SCAN.detector.detect(el.scanVideo);
+      text = found && found.length ? (found[0].rawValue || '') : '';
+    } else {
+      // jsQR 兜底：把视频帧画进离屏 canvas 再解
+      const video = el.scanVideo;
+      if (video.videoWidth) {
+        const canvas = scanCanvas(video);
+        SCAN.ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const img = SCAN.ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = window.jsQR(img.data, img.width, img.height,
+                                 { inversionAttempts: 'dontInvert' });
+        text = (code && code.data) || '';
+      }
+    }
     if (text) {
       const verdict = applyPairPayload(text);
       closeScan();
@@ -2410,7 +2488,7 @@ async function scanTick() {
   } finally {
     SCAN.busy = false;
   }
-  if (SCAN.running) SCAN.timer = setTimeout(scanTick, 220);
+  if (SCAN.running) SCAN.timer = setTimeout(scanTick, SCAN.detector ? 220 : 120);
 }
 
 /* ============================================================
@@ -2577,6 +2655,7 @@ async function boot() {
   runtime.brand = await loadBrand(runtime.locale);
   applyI18n();
   applyBrand();
+  setupPurchaseEntry();
 
   // 先定绑定，再读历史：历史键依赖 instance_id
   runtime.binding = loadBinding();

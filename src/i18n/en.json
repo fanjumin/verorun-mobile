@@ -100,5 +100,7 @@
   "pair.scanUnsupported": "This browser cannot scan QR codes — enter the pair code manually.",
   "pair.scanDenied": "Camera permission denied. Allow it in browser settings.",
   "pair.scanNotPair": "That is not a VeroRun pair code. Scan the code on the desktop \"Mobile Pairing\" page.",
-  "pair.scanNeedRelay": "The desktop only offered an http LAN address while this page runs over https, which browsers block. Configure a relay on the desktop, or type the address manually."
+  "pair.scanNeedRelay": "The desktop only offered an http LAN address while this page runs over https, which browsers block. Configure a relay on the desktop, or type the address manually.",
+  "pair.requiresPaid": "Mobile is a paid feature: the desktop license is not subscribed or expired.",
+  "pair.purchase": "Go to purchase"
 }

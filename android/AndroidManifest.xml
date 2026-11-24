@@ -14,6 +14,8 @@
     <!-- 语音输入：PWA 里用 MediaRecorder/Vosk，WebView 需运行时授权 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 扫码配对：PWA 相机扫码（getUserMedia video），WebView 需运行时授权 -->
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <!--
       usesCleartextTraffic 默认 true：回家后手机直连局域网 http://192.168.x.x:8081，

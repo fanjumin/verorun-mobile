@@ -100,5 +100,7 @@
   "pair.scanUnsupported": "当前浏览器不支持扫码，请改用手动输入配对码。",
   "pair.scanDenied": "摄像头未授权，请在浏览器设置里允许后重试。",
   "pair.scanNotPair": "这张码不是 VeroRun 配对码，请扫桌面端「移动端配对」页上的二维码。",
-  "pair.scanNeedRelay": "这台桌面的地址是 http:// 局域网地址，而当前页面是 https，浏览器会拦截。请在桌面端配置中转后再扫，或手动填写地址。"
+  "pair.scanNeedRelay": "这台桌面的地址是 http:// 局域网地址，而当前页面是 https，浏览器会拦截。请在桌面端配置中转后再扫，或手动填写地址。",
+  "pair.requiresPaid": "移动端为付费功能：桌面端许可未订阅或已过期，无法配对。",
+  "pair.purchase": "前往购买"
 }
