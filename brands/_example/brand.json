@@ -1,0 +1,40 @@
+{
+  "id": "example",
+  "app_name": "VeroRun",
+  "package": "cn.example.agent",
+  "version_name": "1.0.0",
+  "version_code": 1,
+
+  "home_url": "https://example.com/m/",
+  "home_host": "example.com",
+
+  "theme": {
+    "background": "#101418",
+    "surface": "#1A1F26",
+    "primary": "#2F6FEB",
+    "accent": "#6EA8FF",
+    "on_primary": "#FFFFFF",
+    "status_bar": "#101418",
+    "navigation_bar": "#101418",
+    "splash_background": "#101418"
+  },
+
+  "icon": {
+    "legacy": "icon/legacy-1024.png",
+    "foreground": "icon/foreground-1024.png",
+    "background": "#101418"
+  },
+
+  "splash": {
+    "symbol": "splash/symbol-1024.png",
+    "min_ms": 400
+  },
+
+  "notice": {
+    "offline_title": "无法连接",
+    "offline_detail": "请检查网络，或确认桌面端已开机并联网。",
+    "missing_title": "页面未部署",
+    "missing_detail": "服务器没有返回移动端页面，请先完成部署。",
+    "retry": "重试"
+  }
+}

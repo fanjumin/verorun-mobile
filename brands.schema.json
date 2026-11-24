@@ -1,0 +1,146 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VeroRun 移动端品牌包",
+  "type": "object",
+  "required": [
+    "id",
+    "app_name",
+    "package",
+    "home_url",
+    "home_host"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
+      "description": "品牌标识，与目录名一致"
+    },
+    "app_name": {
+      "type": "string",
+      "maxLength": 24,
+      "description": "桌面图标下的名称（超过 12 字在多数启动器上会被截断）"
+    },
+    "package": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+      "description": "Android 包名。换品牌必须换包名，否则同机装不上第二个"
+    },
+    "version_name": {
+      "type": "string"
+    },
+    "version_code": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "home_url": {
+      "type": "string",
+      "pattern": "^https?://",
+      "description": "壳加载的地址，通常是 https://<域名>/m/"
+    },
+    "home_host": {
+      "type": "string",
+      "description": "域内跳转留在壳内，其余交系统浏览器"
+    },
+    "theme": {
+      "type": "object",
+      "required": [
+        "background"
+      ],
+      "properties": {
+        "background": {
+          "$ref": "#/definitions/color"
+        },
+        "surface": {
+          "$ref": "#/definitions/color"
+        },
+        "primary": {
+          "$ref": "#/definitions/color"
+        },
+        "accent": {
+          "$ref": "#/definitions/color"
+        },
+        "on_primary": {
+          "$ref": "#/definitions/color"
+        },
+        "status_bar": {
+          "$ref": "#/definitions/color"
+        },
+        "navigation_bar": {
+          "$ref": "#/definitions/color"
+        },
+        "splash_background": {
+          "$ref": "#/definitions/color"
+        }
+      }
+    },
+    "icon": {
+      "type": "object",
+      "required": [
+        "legacy"
+      ],
+      "properties": {
+        "legacy": {
+          "type": "string",
+          "description": "含背景的方形 PNG，≥512px"
+        },
+        "foreground": {
+          "type": "string",
+          "description": "自适应图标前景，透明底 PNG，≥512px"
+        },
+        "background": {
+          "$ref": "#/definitions/color"
+        }
+      }
+    },
+    "splash": {
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "description": "启动画面居中图形，透明底 PNG，≥512px"
+        },
+        "min_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "notice": {
+      "type": "object",
+      "properties": {
+        "offline_title": {
+          "type": "string"
+        },
+        "offline_detail": {
+          "type": "string"
+        },
+        "missing_title": {
+          "type": "string"
+        },
+        "missing_detail": {
+          "type": "string"
+        },
+        "retry": {
+          "type": "string"
+        }
+      }
+    },
+    "allow_cleartext": {
+      "type": "boolean",
+      "default": true,
+      "description": "是否允许 WebView 加载明文 http。默认 true —— 回家走局域网直连（http://192.168.x.x:8081）是明文，禁掉会让「局域网优先」在 App 内失效。只对纯 https 环境部署时才建议置为 false。"
+    },
+    "webview_debug": {
+      "type": "boolean",
+      "default": false,
+      "description": "是否开启 WebView 远程调试（CDP）。默认 false；生产包必须保持 false —— 开了等于允许 adb 注入任意 JS。仅联调/自动化测试时置 true。"
+    }
+  },
+  "definitions": {
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    }
+  }
+}
