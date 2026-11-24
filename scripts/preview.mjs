@@ -10,7 +10,7 @@
  *
  * 用法：
  *   node scripts/preview.mjs                 # http://127.0.0.1:8788/m/
- *   node scripts/preview.mjs --port 9000 --profile tarka
+ *   node scripts/preview.mjs --port 9000 --profile example
  *
  * 注意：这里不校验登录，所以不会出现登录门。真机上未登录会被 /m 的
  * authProbe 拦到 /admin/login。
@@ -35,7 +35,10 @@ function arg(name, fallback) {
 }
 
 const PORT = Number(arg('port', process.env.PREVIEW_PORT || 8788));
-const PROFILE = arg('profile', process.env.BRAND_PROFILE || 'tarka');
+/* 监听地址：默认只绑回环。真机验收时用 --host 0.0.0.0 暴露到局域网，
+ * 否则手机永远连不上（内核 run_admin_win.py 同样是回环）。 */
+const HOST = arg('host', process.env.PREVIEW_HOST || '127.0.0.1');
+const PROFILE = arg('profile', process.env.BRAND_PROFILE || 'example');
 const CORE = path.resolve(arg('core', process.env.VERORUN_CORE || path.join(REPO, '..', 'VeroRun')));
 
 const MIME = {
@@ -283,7 +286,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/m/instance') {
     return sendJSON(res, {
       instance_id: MOCK_INSTANCE_ID, form: 'research',
-      brand_id: 'tarka', version: '0.0.0-preview',
+      brand_id: PROFILE, version: '0.0.0-preview',
     });
   }
   if (p === '/m/pair/code' && req.method === 'POST') {
@@ -522,8 +525,12 @@ const server = http.createServer(async (req, res) => {
   res.end('not found');
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`预览已启动：http://127.0.0.1:${PORT}/m/`);
+server.listen(PORT, HOST, () => {
+  const shown = HOST === '0.0.0.0' ? '127.0.0.1' : HOST;
+  console.log(`预览已启动：http://${shown}:${PORT}/m/`);
+  if (HOST === '0.0.0.0') {
+    console.log('  已监听全部网卡（--host 0.0.0.0）：手机用本机局域网 IP + 此端口访问');
+  }
   console.log(`  品牌配置：${PROFILE}（读自 ${path.join(CORE, 'static', 'brand', PROFILE, 'brand.json')}）`);
   if (!existsSync(path.join(CORE, 'static', 'brand', PROFILE, 'brand.json'))) {
     console.log('  ⚠ 没找到 brand.json，/m/brand 会返回 500');

@@ -198,7 +198,7 @@ export function normalizeBase(input) {
  * `base` 是用户填的「桌面端地址」。它同时决定两件事：
  *   1. 直连基址（在家/同局域网时用）；
  *   2. 是否记下中继基址 —— 如果配对页本身就是从**中转域名**打开的
- *      （https://agent.tarka.cn/m/），而直连基址指向家里，那么出口在外网时
+ *      （https://<relay-domain>/m/），而直连基址指向家里，那么出口在外网时
  *      只能走 `${页面源}/relay/i/<instance_id>`。
  * @returns {Promise<{ok:boolean, error?:string, binding?:object}>}
  */
