@@ -42,6 +42,12 @@ const API = {
   chatCancel: '/admin/agent-matrix/agent/cancel',
   upload: '/admin/agent-matrix/files/upload',
   raw: '/admin/agent-matrix/files/raw',
+  filesList: '/admin/agent-matrix/files/list',
+  fileSheet: '/admin/agent-matrix/files/sheet',
+  filePreviewPdf: '/admin/agent-matrix/files/preview/pdf',
+  mailInbox: '/m/mail/inbox',
+  mailRead: (uid) => `/m/mail/${encodeURIComponent(uid)}`,
+  mailAttachment: (uid, name) => `/m/mail/attachment/${encodeURIComponent(uid)}/${encodeURIComponent(name)}`,
   asrInfo: '/m/asr/info',
   artifacts: '/admin/agent-matrix/api/deliverables',
   artifactText: (id) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/text`,
@@ -101,6 +107,10 @@ const el = {
   artifactsBody: $('artifacts-body'),
   artifactsClose: $('artifacts-close'),
   artifactsReload: $('artifacts-reload'),
+  artifactsTitle: $('artifacts-title'),
+  tabArtifacts: $('panel-tab-artifacts'),
+  tabFiles: $('panel-tab-files'),
+  tabMail: $('panel-tab-mail'),
   btnSend: $('btn-send'),
   btnStop: $('btn-stop'),
   btnMenu: $('btn-menu'),
@@ -1111,6 +1121,7 @@ async function openPreview(relPath, name) {
   if (!relPath) return;
   const ext = extOf(name);
   el.previewTitle.textContent = name || '';
+  el.previewDownload.classList.remove('hidden');
   el.previewDownload.setAttribute('href', rawUrl(relPath, true));
   el.previewDownload.setAttribute('download', name || 'file');
   el.preview.classList.remove('hidden');
@@ -1142,6 +1153,55 @@ async function openPreview(relPath, name) {
     img.addEventListener('error', () => previewNote(t('preview.failed')));
     el.previewBody.innerHTML = '';
     el.previewBody.appendChild(img);
+    return;
+  }
+
+  if (ext === 'xlsx' || ext === 'xlsm') {
+    // 与产物表格同一套读法（公式取缓存值、合并单元格、列宽），不经 LibreOffice
+    try {
+      const res = await apiFetch(`${API.fileSheet}?rel_path=${encodeURIComponent(relPath)}`);
+      if (res.status === 401) { handleAuthFailure(); return; }
+      if (!res.ok) { previewNote(t('preview.failed')); return; }
+      const data = await res.json();
+      const doc = document.createElement('div');
+      doc.className = 'doc';
+      doc.appendChild(renderSheetGrid((data && data.data) || {}));
+      el.previewBody.innerHTML = '';
+      el.previewBody.appendChild(doc);
+    } catch (_) {
+      previewNote(t('preview.failed'));
+    }
+    return;
+  }
+
+  if (ext === 'pptx') {
+    // 与产物 pptx 同一条 LibreOffice 管道：200 给 PDF、202 轮询、503 只给下载。
+    // 轮询上限 180s：soffice 冷启实测可达 79s，60s 会误判失败。
+    const url = withToken(`${API.filePreviewPdf}?rel_path=${encodeURIComponent(relPath)}`);
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      let status = 0;
+      try {
+        const res = await apiFetch(url, { method: 'HEAD' });
+        status = res.status;
+      } catch (_) {
+        status = 0;
+      }
+      if (status === 200) {
+        const frame = document.createElement('iframe');
+        frame.src = url;
+        el.previewBody.innerHTML = '';
+        el.previewBody.appendChild(frame);
+        return;
+      }
+      if (status === 202) {
+        previewNote(t('artifacts.converting'));
+        await new Promise((r) => setTimeout(r, 3000));
+        continue;
+      }
+      previewNote(t('preview.unsupported'));
+      return;
+    }
+    previewNote(t('artifacts.converting'));
     return;
   }
 
@@ -1621,21 +1681,371 @@ function renderArtifactList() {
   el.artifactsBody.appendChild(wrap);
 }
 
-async function openArtifactsPanel() {
+const PANEL = { tab: 'artifacts' };
+
+/** 打开浏览面板的某一段：产物 / 桌面文件 / 邮件，共用同一个弹层。 */
+function openPanel(tab) {
   el.artifacts.classList.remove('hidden');
-  renderArtifactList();
-  const items = await fetchArtifacts();
-  if (items) {
-    items.forEach((it) => ARTIFACTS.seen.add(it.id));
-    renderArtifactList();
-  } else {
-    renderArtifactList();
+  PANEL.tab = tab;
+  if (el.tabArtifacts) el.tabArtifacts.classList.toggle('active', tab === 'artifacts');
+  if (el.tabFiles) el.tabFiles.classList.toggle('active', tab === 'files');
+  if (el.tabMail) el.tabMail.classList.toggle('active', tab === 'mail');
+  if (el.artifactsTitle) {
+    el.artifactsTitle.textContent =
+      t(tab === 'files' ? 'files.title' : tab === 'mail' ? 'mail.title' : 'artifacts.title');
   }
+  if (tab === 'artifacts') {
+    renderArtifactList();
+    fetchArtifacts().then((items) => {
+      if (items) items.forEach((it) => ARTIFACTS.seen.add(it.id));
+      if (PANEL.tab === 'artifacts') renderArtifactList();
+    });
+  } else if (tab === 'files') {
+    loadFiles(FILES.dir);
+  } else if (tab === 'mail') {
+    loadMail();
+  }
+}
+
+function openArtifactsPanel() {
+  openPanel('artifacts');
 }
 
 function closeArtifacts() {
   el.artifacts.classList.add('hidden');
   el.artifactsBody.innerHTML = '';
+}
+
+/* ============================================================
+ * 桌面文件浏览（outputs/ 只读）
+ *
+ * 手机端可以主动「看桌面上有什么」，不再只能从聊天气泡点进去。
+ * 纯只读：不提供删除 / 重命名 / 新建——浏览桌面文件不承担误删风险。
+ * 目录点进去，文件点开走 openPreview（md/html/pdf/xlsx/pptx 全量支持）。
+ * ============================================================ */
+
+const FILES = { dir: '', parent: '', entries: [], truncated: false, loaded: false, loading: false };
+
+function fmtSize(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return `${v} B`;
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
+  return `${(v / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function fileIconSvg(entry) {
+  const common = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"';
+  if (entry.kind === 'dir') {
+    return `<svg ${common}><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path></svg>`;
+  }
+  return artifactIconSvg(entry.ext || 'file');
+}
+
+async function loadFiles(dir) {
+  FILES.loading = true;
+  FILES.loaded = false;
+  renderFilesList();
+  try {
+    const res = await apiFetch(
+      `${API.filesList}?dir=${encodeURIComponent(dir || '')}&limit=200`);
+    if (res.status === 401) { handleAuthFailure(); return; }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const d = (data && data.data) || {};
+    FILES.dir = d.dir || '';
+    FILES.parent = d.parent || '';
+    FILES.entries = d.entries || [];
+    FILES.truncated = !!d.truncated;
+    FILES.loaded = true;
+  } catch (_) {
+    FILES.entries = [];
+  }
+  FILES.loading = false;
+  if (PANEL.tab === 'files') renderFilesList();
+}
+
+function fileRow(iconSvg, title, meta, onClick) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'art-row';
+  const icon = document.createElement('div');
+  icon.className = 'art-icon';
+  icon.innerHTML = iconSvg;
+  row.appendChild(icon);
+  const main = document.createElement('div');
+  main.className = 'art-main';
+  const t1 = document.createElement('div');
+  t1.className = 'art-title';
+  t1.textContent = title;
+  const t2 = document.createElement('div');
+  t2.className = 'art-meta';
+  t2.textContent = meta;
+  main.appendChild(t1);
+  main.appendChild(t2);
+  row.appendChild(main);
+  const go = document.createElement('span');
+  go.className = 'art-go';
+  go.textContent = '›';
+  row.appendChild(go);
+  row.addEventListener('click', onClick);
+  return row;
+}
+
+function renderFilesList() {
+  el.artifactsBody.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.className = 'art-list';
+
+  // 面包屑：非根目录给一条「返回上一级」
+  if (FILES.dir) {
+    const up = document.createElement('button');
+    up.type = 'button';
+    up.className = 'art-row up-row';
+    up.innerHTML = `<div class="art-icon">${artifactIconSvg('dir')}</div>`
+      + '<div class="art-main"><div class="art-title"></div></div>';
+    up.querySelector('.art-title').textContent = t('files.parent');
+    up.addEventListener('click', () => loadFiles(FILES.parent));
+    wrap.appendChild(up);
+  }
+
+  if (!FILES.entries.length) {
+    const note = document.createElement('div');
+    note.className = 'preview-note';
+    note.textContent = FILES.loading ? t('preview.loading')
+      : FILES.loaded ? t('files.empty') : t('files.failed');
+    wrap.appendChild(note);
+    el.artifactsBody.appendChild(wrap);
+    return;
+  }
+
+  FILES.entries.forEach((entry) => {
+    const meta = entry.kind === 'dir' ? '' : fmtSize(entry.size);
+    wrap.appendChild(fileRow(fileIconSvg(entry), entry.name, meta, () => {
+      if (entry.kind === 'dir') loadFiles(entry.rel_path);
+      else openPreview(entry.rel_path, entry.name);
+    }));
+  });
+
+  if (FILES.truncated) {
+    const note = document.createElement('div');
+    note.className = 'preview-note';
+    note.textContent = t('files.truncated');
+    wrap.appendChild(note);
+  }
+  el.artifactsBody.appendChild(wrap);
+}
+
+/* ============================================================
+ * 手机只读邮件
+ *
+ * 凭据永远留在桌面端：这里只有 inbox / read / attachment 三个只读动作，
+ * send / 删除 / 标记已读一律不存在。正文是邮件 HTML，用 iframe sandbox
+ * 渲染且**不带 allow-scripts / allow-same-origin**——邮件里的脚本一律不跑。
+ * 插件停用 → 503；未配邮箱 → 422 needs_config，显示引导而不是红色故障。
+ * ============================================================ */
+
+const MAIL = { items: [], loaded: false, loading: false, error: '', needsConfig: false };
+
+async function loadMail() {
+  MAIL.loading = true;
+  MAIL.error = '';
+  MAIL.needsConfig = false;
+  renderMailList();
+  try {
+    const res = await apiFetch(`${API.mailInbox}?page=1&per_page=20`);
+    if (res.status === 401) { handleAuthFailure(); return; }
+    const data = await res.json().catch(() => null);
+    if (res.status === 422 && data && data.needs_config) {
+      MAIL.needsConfig = true;
+      MAIL.items = [];
+      MAIL.loaded = true;
+    } else if (!res.ok) {
+      MAIL.error = (data && data.error) || `HTTP ${res.status}`;
+      MAIL.items = [];
+    } else {
+      MAIL.items = (data && data.data && data.data.items) || [];
+      MAIL.loaded = true;
+    }
+  } catch (_) {
+    MAIL.error = t('error.network');
+  }
+  MAIL.loading = false;
+  if (PANEL.tab === 'mail') renderMailList();
+}
+
+function renderMailList() {
+  el.artifactsBody.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.className = 'art-list';
+
+  if (!MAIL.items.length) {
+    const note = document.createElement('div');
+    note.className = 'preview-note';
+    note.textContent = MAIL.loading ? t('preview.loading')
+      : MAIL.needsConfig ? t('mail.needsConfig')
+      : MAIL.error ? t('mail.failed')
+      : t('mail.empty');
+    wrap.appendChild(note);
+    el.artifactsBody.appendChild(wrap);
+    return;
+  }
+
+  MAIL.items.forEach((m) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'art-row mail-row';
+    const icon = document.createElement('div');
+    icon.className = 'art-icon mail-dot';
+    if (!m.is_seen) icon.classList.add('unread');
+    row.appendChild(icon);
+    const main = document.createElement('div');
+    main.className = 'art-main';
+    const t1 = document.createElement('div');
+    t1.className = 'art-title';
+    if (!m.is_seen) t1.classList.add('unread');
+    t1.textContent = m.subject || '';
+    const t2 = document.createElement('div');
+    t2.className = 'art-meta';
+    t2.textContent = [m.from, String(m.date || '').slice(0, 25)]
+      .filter(Boolean).join(' · ') + (m.has_attachments ? '  📎' : '');
+    main.appendChild(t1);
+    main.appendChild(t2);
+    row.appendChild(main);
+    const go = document.createElement('span');
+    go.className = 'art-go';
+    go.textContent = '›';
+    row.appendChild(go);
+    row.addEventListener('click', () => openMail(m.uid));
+    wrap.appendChild(row);
+  });
+
+  el.artifactsBody.appendChild(wrap);
+}
+
+async function openMail(uid) {
+  el.previewTitle.textContent = '';
+  el.previewDownload.classList.add('hidden');
+  el.preview.classList.remove('hidden');
+  previewNote(t('preview.loading'));
+  try {
+    const res = await apiFetch(API.mailRead(uid));
+    if (res.status === 401) { handleAuthFailure(); return; }
+    const data = await res.json().catch(() => null);
+    if (res.status === 422 && data && data.needs_config) {
+      previewNote(t('mail.needsConfig'));
+      return;
+    }
+    if (!res.ok || !data || !data.data) throw new Error(`HTTP ${res.status}`);
+    const m = data.data;
+    el.previewTitle.textContent = m.subject || '';
+    const doc = document.createElement('div');
+    doc.className = 'doc mail-doc';
+    const meta = document.createElement('div');
+    meta.className = 'mail-meta';
+    meta.textContent = [m.from, String(m.date || '').slice(0, 25)]
+      .filter(Boolean).join(' · ');
+    doc.appendChild(meta);
+    if (m.body_html) {
+      const frame = document.createElement('iframe');
+      frame.setAttribute('sandbox', 'allow-popups');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
+      frame.className = 'mail-frame';
+      frame.srcdoc = m.body_html;
+      doc.appendChild(frame);
+    } else {
+      const pre = document.createElement('pre');
+      pre.className = 'mail-text';
+      pre.textContent = m.body || '';
+      doc.appendChild(pre);
+    }
+    (m.attachments || []).forEach((att) => {
+      const name = att.filename || att.name || '';
+      if (!name) return;
+      const a = document.createElement('a');
+      a.className = 'mail-att';
+      a.textContent = name;
+      // 附件下载复用 withToken（query 兜底）；body 请求仍走 Authorization 头
+      a.href = withToken(API.mailAttachment(uid, name));
+      a.setAttribute('download', name);
+      doc.appendChild(a);
+    });
+    el.previewBody.innerHTML = '';
+    el.previewBody.appendChild(doc);
+  } catch (_) {
+    previewNote(t('mail.failed'));
+  }
+}
+
+/* ============================================================
+ * 上传文件的 xlsx 网格渲染
+ *
+ * 与产物 /api/deliverables/<id>/sheet 同一套网格结构（值 + 轻重样式 +
+ * 合并单元格），外层横向滚动复用 markdown 表格样式。pptx 走
+ * /files/preview/pdf 三态（与产物预览同一条 LibreOffice 管道）。
+ * ============================================================ */
+
+function renderSheetGrid(grid) {
+  const frag = document.createDocumentFragment();
+  const sheets = (grid && grid.sheets) || [];
+  const colIdx = (letters) => {
+    let n = 0;
+    for (const ch of String(letters)) n = n * 26 + (ch.charCodeAt(0) - 64);
+    return n - 1;
+  };
+  sheets.forEach((sheet, si) => {
+    if (sheets.length > 1) {
+      const h = document.createElement('div');
+      h.className = 'sheet-name';
+      h.textContent = sheet.name || `Sheet ${si + 1}`;
+      frag.appendChild(h);
+    }
+    const box = document.createElement('div');
+    box.className = 'md-table';
+    const table = document.createElement('table');
+    const covered = new Set();
+    const spans = new Map();
+    (sheet.merges || []).forEach((m) => {
+      const mm = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(String(m));
+      if (!mm) return;
+      const r1 = parseInt(mm[2], 10) - 1;
+      const c1 = colIdx(mm[1]);
+      const r2 = parseInt(mm[4], 10) - 1;
+      const c2 = colIdx(mm[3]);
+      for (let r = r1; r <= r2; r += 1) {
+        for (let c = c1; c <= c2; c += 1) {
+          if (r !== r1 || c !== c1) covered.add(`${r}:${c}`);
+        }
+      }
+      spans.set(`${r1}:${c1}`, { rowspan: r2 - r1 + 1, colspan: c2 - c1 + 1 });
+    });
+    (sheet.rows || []).forEach((row, ri) => {
+      const tr = document.createElement('tr');
+      (row || []).forEach((cell, ci) => {
+        if (covered.has(`${ri}:${ci}`)) return;
+        const td = document.createElement(cell && cell.b ? 'th' : 'td');
+        if (cell && cell.v !== undefined && cell.v !== null) {
+          td.textContent = String(cell.v);
+          if (cell.t === 'n') td.classList.add('num');
+        }
+        const span = spans.get(`${ri}:${ci}`);
+        if (span) {
+          td.rowSpan = span.rowspan;
+          td.colSpan = span.colspan;
+        }
+        tr.appendChild(td);
+      });
+      table.appendChild(tr);
+    });
+    box.appendChild(table);
+    frag.appendChild(box);
+  });
+  if (grid && grid.truncated) {
+    const note = document.createElement('div');
+    note.className = 'preview-note';
+    note.textContent = t('sheet.truncated');
+    frag.appendChild(note);
+  }
+  return frag;
 }
 
 /** 打开一份产物：md 直接渲染，xlsx/pptx 走后端转 PDF（200/202/503 三态） */
@@ -1645,6 +2055,7 @@ async function openArtifact(item) {
   if (!fmt) return;
 
   el.previewTitle.textContent = item.title || item.id;
+  el.previewDownload.classList.remove('hidden');
   el.previewDownload.setAttribute('href', withToken(API.artifactDownload(item.id, fmt)));
   el.previewDownload.setAttribute('download', '');
   el.preview.classList.remove('hidden');
@@ -1821,6 +2232,7 @@ function showPairError(msg) {
 
 function pairErrorText(code) {
   if (code === 'instance_mismatch') return t('pair.mismatch');
+  if (code === 'instance_offline') return t('pair.relayOffline');
   if (code === 'no_ed25519' || code === 'no-keypair') return t('pair.unsupported');
   return t('pair.failed');
 }
@@ -1844,7 +2256,13 @@ async function submitPair(event) {
   const typed = el.pairAddr ? el.pairAddr.value : '';
   const base = normalizeBase(typed);
   if (typed.trim() && !base) { showPairError(t('pair.badAddr')); return; }
-  const at = (p) => `${base}${p}`;
+  // 扫码填入的中转基址带路径（/relay/i/<iid>），而 normalizeBase 只留 origin，
+  // 会把中转路由信息抹掉。中转只按 instance_id 路由，丢了这段就会打到中转机
+  // 自己的站点，配对码根本不在那台机器的库里。所以请求用原始基址，
+  // 并把 relay 一并交给 pairWithCode 记进绑定，之后外网启动才走得到家里。
+  const rawBase = String(typed || '').trim().replace(/\/+$/, '');
+  const viaRelay = /\/relay\/i\/[^/]+$/i.test(rawBase);
+  const at = (p) => `${viaRelay ? rawBase : base}${p}`;
   if (el.pairSubmit) el.pairSubmit.disabled = true;
 
   try {
@@ -1852,7 +2270,8 @@ async function submitPair(event) {
       code,
       deviceName: ((el.pairName && el.pairName.value) || '').trim() || defaultDeviceName(),
       url: at(API.pairClaim),
-      base,
+      base: viaRelay ? '' : base,
+      relay: viaRelay ? rawBase : '',
     });
     if (!out.ok) {
       showPairError(pairErrorText(out.error));
@@ -1903,6 +2322,14 @@ function closeScan() {
   if (el.scan) el.scan.classList.add('hidden');
 }
 
+/** 把二维码里的中转站点拼成带 instance_id 的中转基址；缺字段返回空串。 */
+function relayScopedBase(payload) {
+  const origin = String((payload && payload.relay) || '').replace(/\/+$/, '');
+  const iid = String((payload && payload.iid) || '').trim();
+  if (!/^https?:\/\//i.test(origin) || !iid) return '';
+  return `${origin}/relay/i/${iid}`;
+}
+
 /** 从扫码文本里取码与地址。
  *  返回 'ok'（码+地址都拿到）、'nobase'（码拿到了但页面协议不允许用这个地址）
  *  或 'nopair'（根本不是配对码）。 */
@@ -1918,8 +2345,15 @@ function applyPairPayload(text) {
   const bases = (Array.isArray(payload.bases) ? payload.bases : []).filter(Boolean);
   // https 页面不能请求 http 地址（混合内容会被浏览器直接拦掉），
   // 所以 https 场景只认 https 基址；http 场景优先最近的局域网地址。
-  const httpsBase = bases.find((u) => /^https:\/\//i.test(u)) || '';
-  const chosen = location.protocol === 'https:' ? httpsBase : (bases[0] || httpsBase);
+  // 中转项必须带 /relay/i/<iid>；裸站点是中转机自己，配不上家里的桌面端。
+  const relayBase = relayScopedBase(payload);
+  const relayOrigin = String(payload.relay || '').replace(/\/+$/, '');
+  const httpsBase = bases.find(
+    (u) => /^https:\/\//i.test(u) && u.replace(/\/+$/, '') !== relayOrigin) || '';
+  const httpBase = bases.find((u) => /^http:\/\//i.test(u)) || '';
+  const chosen = location.protocol === 'https:'
+    ? (relayBase || httpsBase)
+    : (httpBase || relayBase || httpsBase);
   if (!chosen) return 'nobase';
   el.pairAddr.value = chosen;
   return 'ok';
@@ -2072,8 +2506,22 @@ function bindUI() {
 
   $('btn-artifacts').addEventListener('click', () => {
     closeSheet();
-    openArtifactsPanel();
+    openPanel('artifacts');
   });
+
+  $('btn-files').addEventListener('click', () => {
+    closeSheet();
+    openPanel('files');
+  });
+
+  $('btn-mail').addEventListener('click', () => {
+    closeSheet();
+    openPanel('mail');
+  });
+
+  if (el.tabArtifacts) el.tabArtifacts.addEventListener('click', () => openPanel('artifacts'));
+  if (el.tabFiles) el.tabFiles.addEventListener('click', () => openPanel('files'));
+  if (el.tabMail) el.tabMail.addEventListener('click', () => openPanel('mail'));
 
   $('btn-reload').addEventListener('click', () => {
     closeSheet();

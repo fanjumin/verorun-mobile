@@ -1010,3 +1010,71 @@ body {
   background: var(--brand-soft);
   color: var(--text);
 }
+
+/* ── 浏览面板三段切换（产物 / 文件 / 邮件） ── */
+.panel-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px 0;
+}
+.panel-tab {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.panel-tab.active {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
+.up-row .art-title { color: var(--muted); }
+
+/* ── xlsx 网格（文件预览） ── */
+.sheet-name {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 10px 0 4px;
+}
+
+/* ── 手机只读邮件 ── */
+.mail-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: .35; }
+.mail-dot.unread { background: var(--accent, var(--text)); opacity: 1; }
+.art-title.unread { font-weight: 700; }
+.mail-doc { display: flex; flex-direction: column; }
+.mail-meta {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 10px;
+  word-break: break-all;
+}
+.mail-frame {
+  width: 100%;
+  border: 0;
+  background: #fff;
+  border-radius: 8px;
+  min-height: 260px;
+}
+.mail-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono);
+  font-size: 13px;
+  margin: 0;
+}
+.mail-att {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+  margin-top: 8px;
+  word-break: break-all;
+}
+.mail-att:active { opacity: .7; }

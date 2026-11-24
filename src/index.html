@@ -47,7 +47,7 @@
     <a class="gate-btn" id="gate-login" href="/admin/login?redirect=%2Fm%2F" data-i18n="gate.action"></a>
   </section>
 
-  <!-- 未绑定：手机只认一台桌面端，配对码由桌面端后台生成（5 分钟后失效） -->
+  <!-- 未绑定：手机只认一台桌面端，配对码由桌面端后台生成（2 分钟后失效） -->
   <section class="gate hidden" id="pair">
     <div class="gate-icon" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
@@ -119,6 +119,8 @@
     <div class="sheet hidden" id="sheet" role="menu" aria-labelledby="btn-menu">
       <button class="sheet-item" id="btn-new" type="button" role="menuitem" data-i18n="menu.newChat"></button>
       <button class="sheet-item" id="btn-artifacts" type="button" role="menuitem" data-i18n="menu.artifacts"></button>
+      <button class="sheet-item" id="btn-files" type="button" role="menuitem" data-i18n="menu.files"></button>
+      <button class="sheet-item" id="btn-mail" type="button" role="menuitem" data-i18n="menu.mail"></button>
       <button class="sheet-item" id="btn-about" type="button" role="menuitem" data-i18n="menu.about"></button>
       <button class="sheet-item" id="btn-reload" type="button" role="menuitem" data-i18n="menu.reload"></button>
       <a class="sheet-item" id="btn-logout" href="/admin/logout" role="menuitem" data-i18n="menu.logout"></a>
@@ -153,7 +155,7 @@
       </button>
       <!-- 与后端 /files/upload 的白名单保持一致，别在前端放宽 -->
       <input type="file" id="file-input" class="hidden" multiple
-             accept="image/*,application/pdf,.doc,.docx,.txt,.md,.markdown,.csv,.json,.zip,.py,.js,.ts,.tsx,.jsx,.html,.css,.yml,.yaml,.xml,.sql,.sh,.ps1,.toml,.ini,.conf,.log">
+             accept="image/*,application/pdf,.doc,.docx,.txt,.md,.markdown,.csv,.json,.zip,.py,.js,.ts,.tsx,.jsx,.html,.css,.yml,.yaml,.xml,.sql,.sh,.ps1,.toml,.ini,.conf,.log,.pptx,.xlsx,.xlsm">
       <textarea class="input" id="input" rows="1"
                 data-i18n-placeholder="composer.placeholder" maxlength="8000"></textarea>
       <button class="mic-btn hidden" id="btn-mic" type="button">
@@ -209,7 +211,7 @@
     </div>
   </div>
 
-  <!-- 产物列表：桌面端 Agent 在对话过程中生成的文件都在这里 -->
+  <!-- 浏览面板：产物 / 桌面文件 / 邮件，三段共用同一个弹层 -->
   <div class="preview hidden" id="artifacts" role="dialog" aria-modal="true">
     <header class="preview-bar">
       <button class="icon-btn" id="artifacts-close" type="button">
@@ -219,7 +221,7 @@
         </svg>
         <span class="sr-only" data-i18n="preview.close"></span>
       </button>
-      <div class="preview-title" data-i18n="artifacts.title"></div>
+      <div class="preview-title" id="artifacts-title" data-i18n="artifacts.title"></div>
       <button class="icon-btn" id="artifacts-reload" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
              stroke-linecap="round" stroke-linejoin="round">
@@ -228,6 +230,11 @@
         <span class="sr-only" data-i18n="artifacts.reload"></span>
       </button>
     </header>
+    <div class="panel-tabs" id="panel-tabs">
+      <button class="panel-tab active" id="panel-tab-artifacts" type="button" data-i18n="artifacts.title"></button>
+      <button class="panel-tab" id="panel-tab-files" type="button" data-i18n="files.title"></button>
+      <button class="panel-tab" id="panel-tab-mail" type="button" data-i18n="mail.title"></button>
+    </div>
     <div class="preview-body" id="artifacts-body"></div>
   </div>
 
