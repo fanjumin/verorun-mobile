@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 构建时被 build.py 覆盖：应用名来自实例配置，不写死在代码里 -->
+<resources>
+    <string name="app_name">VeroRun Mobile</string>
+</resources>
