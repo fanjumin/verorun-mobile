@@ -200,9 +200,12 @@ export function normalizeBase(input) {
  *   2. 是否记下中继基址 —— 如果配对页本身就是从**中转域名**打开的
  *      （https://<relay-domain>/m/），而直连基址指向家里，那么出口在外网时
  *      只能走 `${页面源}/relay/i/<instance_id>`。
+ *
+ * `relay` 是扫码时直接得到的中转基址（已带 /relay/i/<instance_id>）。它必须
+ * 用原样记录：中转只按 instance_id 路由，只留 origin 会打到中转机自己。
  * @returns {Promise<{ok:boolean, error?:string, binding?:object}>}
  */
-export async function pairWithCode({ code, deviceName, url, base }) {
+export async function pairWithCode({ code, deviceName, url, base, relay }) {
   const key = await ensureKeypair();
   if (!key.supported || !key.pubkey) return { ok: false, error: 'no_ed25519' };
   const { res, data } = await postJSON(url, {
@@ -215,13 +218,15 @@ export async function pairWithCode({ code, deviceName, url, base }) {
   }
   const d = data.data || {};
   const directBase = normalizeBase(base);
+  const explicitRelay = /^https?:\/\//i.test(String(relay || ''))
+    ? String(relay).replace(/\/+$/, '') : '';
   const binding = {
     instance_id: d.instance_id || '',
     binding_id: d.binding_id || '',
     device_token: d.device_token || '',
     device_name: d.device_name || deviceName || 'mobile',
     base: directBase,
-    relay: '',
+    relay: explicitRelay,
     created_at: new Date().toISOString(),
   };
   // 只在「页面源 ≠ 直连源」且页面是 https 时才记中继：这说明用户是从中转域名
@@ -229,7 +234,7 @@ export async function pairWithCode({ code, deviceName, url, base }) {
   // 编出一个中继地址 —— 那台机器上根本没有 /relay/。
   const pageOrigin = location.origin;
   const directOrigin = directBase ? new URL(directBase).origin : pageOrigin;
-  if (binding.instance_id && pageOrigin !== directOrigin
+  if (!binding.relay && binding.instance_id && pageOrigin !== directOrigin
       && location.protocol === 'https:') {
     binding.relay = `${pageOrigin}/relay/i/${binding.instance_id}`;
   }
