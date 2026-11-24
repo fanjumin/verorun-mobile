@@ -8,12 +8,13 @@
  * 版本号变更即触发更新：改完 app.js / app.css 记得抬 CACHE 版本。
  * ============================================================ */
 
-const CACHE = 'verorun-mobile-v6';
+const CACHE = 'verorun-mobile-v10';
 
 const SHELL = [
   '/m/',
   '/m/app.css',
   '/m/app.js',
+  '/m/binding.js',
   '/m/i18n/zh-CN.json',
   '/m/i18n/en.json',
 ];

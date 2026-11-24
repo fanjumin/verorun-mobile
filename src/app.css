@@ -143,6 +143,105 @@ body {
   text-decoration: none;
 }
 .gate-btn:active { opacity: .82; }
+/* 次要动作（扫码）：同尺寸、无填充，避免和主按钮抢视线 */
+.gate-btn.ghost {
+  background: transparent;
+  color: var(--brand);
+  border: 1px solid color-mix(in srgb, var(--brand) 38%, transparent);
+}
+.gate-btn.ghost:active { background: var(--brand-soft); }
+
+/* ---------- 扫码取景 ---------- */
+.scan {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: #000;
+  overflow: hidden;
+}
+.scan-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* 取景框只是给眼睛一个「对准这里」的提示，识别本身是全画面的 */
+.scan-frame {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(68vw, 300px);
+  height: min(68vw, 300px);
+  transform: translate(-50%, -50%);
+  border: 2px solid rgba(255, 255, 255, .86);
+  border-radius: 18px;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .42);
+}
+.scan-top {
+  position: absolute;
+  inset: calc(env(safe-area-inset-top) + 8px) 10px auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #fff;
+}
+.scan-tip {
+  flex: 1 1 auto;
+  font-size: 13px;
+  line-height: 1.45;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .6);
+}
+.scan-top .icon-btn { color: #fff; }
+
+/* ---------- 配对页（未绑定） ---------- */
+.pair-form {
+  width: 100%;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+.pair-input {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;            /* 16px 起：iOS 不会因聚焦自动放大页面 */
+  text-align: center;
+}
+#pair-code {
+  letter-spacing: .28em;
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+}
+.pair-input:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+.pair-form .gate-btn {
+  margin-top: 2px;
+  border: 0;
+  width: 100%;
+}
+.pair-form .gate-btn[disabled] { opacity: .55; }
+.pair-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--danger);
+  max-width: 30em;
+}
+.pair-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-2);
+  max-width: 30em;
+  line-height: 1.55;
+}
 
 /* ---------- 布局 ---------- */
 .app {
@@ -152,6 +251,33 @@ body {
   height: 100dvh;
   min-height: 0;
 }
+
+/* ---------- 离线横幅（直连与中继都不通） ---------- */
+.offline {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--danger) 24%, transparent);
+}
+.offline-text { flex: 1 1 auto; min-width: 0; }
+.offline-retry {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.offline-retry:disabled { opacity: .5; }
 
 /* ---------- 顶栏 ---------- */
 .topbar {
@@ -728,6 +854,103 @@ body {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent); }
   50% { box-shadow: 0 0 0 8px transparent; }
 }
+
+/* ---------- 语音听写态 ---------- */
+.dic {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding: calc(env(safe-area-inset-top) + 8px) 0 calc(env(safe-area-inset-bottom) + 14px);
+}
+
+.dic-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 calc(var(--gutter) - 6px);
+  height: 44px;
+}
+.dic-top .icon-btn { width: 36px; height: 36px; }
+.dic-timer {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  color: var(--text-2);
+}
+.dic-right { margin-left: auto; display: flex; align-items: center; }
+.dic-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: rec 1.4s ease-in-out infinite;
+}
+.dic-dot.hidden { display: none; }
+
+.dic-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px var(--gutter) 0;
+}
+.dic-status {
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: center;
+  letter-spacing: .02em;
+}
+.dic-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  font-size: 20px;
+  line-height: 1.62;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* 局部结果用次要色：用户能一眼分出「已确定」和「可能还会变」 */
+.dic-text .partial { color: var(--muted); }
+.dic-text .ph { color: var(--muted); }
+
+.dic-wave {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 72px;
+  display: block;
+  color: var(--brand);
+}
+
+.dic-foot {
+  flex: 0 0 auto;
+  padding: 12px var(--gutter) 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dic-note {
+  font-size: 11.5px;
+  color: var(--muted);
+  text-align: center;
+}
+.dic-done {
+  width: 100%;
+  height: 50px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-size: 16px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.dic-done:active { opacity: .86; }
+.dic-done[disabled] { opacity: .45; cursor: default; }
 
 /* ---------- 产物列表 ---------- */
 .art-list { padding: 6px 0 calc(24px + env(safe-area-inset-bottom)); }

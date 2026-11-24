@@ -47,8 +47,60 @@
     <a class="gate-btn" id="gate-login" href="/admin/login?redirect=%2Fm%2F" data-i18n="gate.action"></a>
   </section>
 
+  <!-- 未绑定：手机只认一台桌面端，配对码由桌面端后台生成（5 分钟后失效） -->
+  <section class="gate hidden" id="pair">
+    <div class="gate-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+           stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+        <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+        <path d="M10 6.5h4a3.5 3.5 0 0 1 3.5 3.5v4M14 17.5h-4A3.5 3.5 0 0 1 6.5 14v-4"></path>
+      </svg>
+    </div>
+    <h1 class="gate-title" data-i18n="pair.title"></h1>
+    <p class="gate-desc" data-i18n="pair.desc"></p>
+    <form class="pair-form" id="pair-form" autocomplete="off">
+      <input class="pair-input" id="pair-code" inputmode="numeric" pattern="[0-9]*"
+             maxlength="6" autocomplete="one-time-code"
+             data-i18n-placeholder="pair.codePlaceholder">
+      <input class="pair-input" id="pair-name" maxlength="32"
+             data-i18n-placeholder="pair.namePlaceholder">
+      <!-- 桌面端地址：在家填局域网地址，在外则留空走中继（或填中转域名） -->
+      <input class="pair-input" id="pair-addr" inputmode="url" maxlength="120"
+             autocomplete="off" spellcheck="false"
+             data-i18n-placeholder="pair.addrPlaceholder">
+      <button class="gate-btn" id="pair-submit" type="submit" data-i18n="pair.action"></button>
+      <!-- 扫码为主路径：桌面端二维码里已经带了码和可达地址，扫完直接连，
+           用户不需要知道「IP」「端口」是什么。手输保留为降级路径。 -->
+      <button class="gate-btn ghost" id="pair-scan" type="button" data-i18n="pair.scan"></button>
+    </form>
+    <p class="pair-note hidden" id="pair-note" role="alert"></p>
+    <p class="pair-hint" id="pair-hint" data-i18n="pair.hint"></p>
+  </section>
+
+  <!-- 扫码取景：只在点「扫码配对」时创建视频流，关闭即释放摄像头 -->
+  <div class="scan hidden" id="scan" role="dialog" aria-modal="true">
+    <video class="scan-video" id="scan-video" playsinline muted></video>
+    <div class="scan-frame" aria-hidden="true"></div>
+    <div class="scan-top">
+      <div class="scan-tip" data-i18n="pair.scanTip"></div>
+      <button class="icon-btn" id="scan-close" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 6l12 12M18 6 6 18"></path>
+        </svg>
+        <span class="sr-only" data-i18n="pair.scanClose"></span>
+      </button>
+    </div>
+  </div>
+
   <!-- 主界面 -->
   <div class="app hidden" id="app">
+    <!-- 离线：直连与中继都不通。仍可看历史，但不能发新任务 -->
+    <div class="offline hidden" id="offline" role="status">
+      <span class="offline-text" data-i18n="offline.text"></span>
+      <button class="offline-retry" id="offline-retry" type="button" data-i18n="offline.retry"></button>
+    </div>
     <header class="topbar">
       <img class="brand-icon" id="brand-icon" src="" alt="" aria-hidden="true">
       <div class="brand-text">
@@ -126,6 +178,35 @@
         <span class="sr-only" data-i18n="composer.stop"></span>
       </button>
     </form>
+  </div>
+
+  <!-- 语音听写态：全屏，边听边出字。
+       识别全程在手机本地（Vosk WASM），音频不出设备、不经服务器，
+       只有识别后的文本会填进输入框——所以这里值得把「不上传」直接告诉用户。 -->
+  <div class="dic hidden" id="dictation" role="dialog" aria-modal="true"
+       aria-labelledby="dic-status">
+    <div class="dic-top">
+      <button class="icon-btn" id="dic-cancel" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 6l12 12M18 6 6 18"></path>
+        </svg>
+        <span class="sr-only" data-i18n="dictation.cancel"></span>
+      </button>
+      <div class="dic-timer" id="dic-timer">0:00</div>
+      <div class="dic-right"><span class="dic-dot" id="dic-dot"></span></div>
+    </div>
+
+    <div class="dic-body">
+      <div class="dic-status" id="dic-status" data-i18n="dictation.listening"></div>
+      <div class="dic-text" id="dic-text"></div>
+      <canvas class="dic-wave" id="dic-wave" aria-hidden="true"></canvas>
+    </div>
+
+    <div class="dic-foot">
+      <div class="dic-note" data-i18n="dictation.note"></div>
+      <button class="dic-done" id="dic-done" type="button" data-i18n="dictation.done"></button>
+    </div>
   </div>
 
   <!-- 产物列表：桌面端 Agent 在对话过程中生成的文件都在这里 -->

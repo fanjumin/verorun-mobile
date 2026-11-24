@@ -16,13 +16,28 @@
  *   data: {"type":"cancelled"}                  ← 被取消
  *   data: [DONE]                                ← 结束
  * 字符串帧必须先判 typeof，否则解析器会把正文当对象丢掉。
+ *
+ * 设备绑定（工单 P0）：
+ *  本机只认**一台**桌面端。绑定信息（instance_id / device_token / 基址）由
+ *  binding.js 维护；这里的每个 API 请求都经 apiFetch()，统一带上设备 token。
+ *  401 = 绑定失效（被吊销 / 重装桌面端）→ 清绑定进配对页，不停在空白页；
+ *  403 = 越权（token 不在 scope 白名单内）→ 只报错，**不清绑定**。
  * ============================================================ */
 
-const APP_VERSION = '0.1.0';
+import {
+  loadBinding, saveBinding, clearBinding, ensureKeypair, pairWithCode,
+  handshake, normalizeBase,
+} from './binding.js';
+
+const APP_VERSION = '0.2.0';
 
 const API = {
   brand: '/m/brand',
   i18n: (locale) => `/m/i18n/${encodeURIComponent(locale)}.json`,
+  instance: '/m/instance',
+  pairClaim: '/m/pair/claim',
+  authChallenge: '/m/auth/challenge',
+  authVerify: '/m/auth/verify',
   chatStream: '/admin/agent-matrix/chat/stream',
   chatCancel: '/admin/agent-matrix/agent/cancel',
   upload: '/admin/agent-matrix/files/upload',
@@ -37,7 +52,9 @@ const API = {
 };
 
 const STORAGE = {
-  history: 'verorun.mobile.history.v1',
+  // 会话历史按 instance_id 分桶：重绑到另一台机器后看不到上一台的对话
+  history: 'verorun.mobile.history.v2',
+  historyLegacy: 'verorun.mobile.history.v1',
   locale: 'verorun.mobile.locale.v1',
 };
 
@@ -96,6 +113,20 @@ const el = {
   errorClose: $('error-close'),
   metaFavicon: $('meta-favicon'),
   metaAppleIcon: $('meta-apple-touch-icon'),
+  pairAddr: $('pair-addr'),
+  offline: $('offline'),
+  offlineRetry: $('offline-retry'),
+  pair: $('pair'),
+  pairForm: $('pair-form'),
+  pairCode: $('pair-code'),
+  pairName: $('pair-name'),
+  pairSubmit: $('pair-submit'),
+  pairNote: $('pair-note'),
+  pairHint: $('pair-hint'),
+  pairScan: $('pair-scan'),
+  scan: $('scan'),
+  scanVideo: $('scan-video'),
+  scanClose: $('scan-close'),
 };
 
 /* ---------------- 运行时状态 ---------------- */
@@ -104,6 +135,8 @@ const runtime = {
   dict: {},
   fallbackDict: {},
   brand: { ...NEUTRAL_BRAND },
+  binding: null,        // 绑定记录（instance_id / device_token / base / home / relay）
+  offline: false,       // true = 直连与中继都不通（仍可看历史，不能发）
   history: [],          // [{ role:'user'|'assistant', content:string, attachments?:[] }]
   pending: [],          // 已上传、待随本条消息发出的附件
   uploading: 0,         // 正在上传的数量（>0 时禁用发送，避免半截附件）
@@ -112,6 +145,120 @@ const runtime = {
   abort: null,
   streaming: null,      // { bubble, buffer, rafId }
 };
+
+/* ============================================================
+ * 请求封装：基址 + 设备 token
+ *
+ * 只有这一处决定「请求打到哪台机器、带什么凭据」。P1 的中转切换
+ * 只改 runtime.binding.base，业务代码一行不用动。
+ * ============================================================ */
+
+function apiUrl(path) {
+  const p = String(path || '');
+  if (/^https?:\/\//i.test(p)) return p;   // 已经是绝对地址（withToken 的结果）不再拼基址
+  const base = (runtime.binding && runtime.binding.base) || '';
+  return base ? `${base.replace(/\/+$/, '')}${p}` : p;
+}
+
+function apiFetch(path, options) {
+  const init = Object.assign({}, options || {});
+  const headers = Object.assign({}, init.headers || {});
+  if (runtime.binding && runtime.binding.device_token) {
+    headers.Authorization = `Bearer ${runtime.binding.device_token}`;
+  }
+  init.headers = headers;
+  init.cache = init.cache || 'no-store';
+  if (!runtime.binding || !runtime.binding.base) {
+    // 同源请求保留 cookie：管理员在后台登录过时，旧路径仍可用（兼容一个版本）
+    init.credentials = init.credentials || 'same-origin';
+  } else {
+    // 跨基址（中转）时靠 Authorization，cookie 不会跨域
+    delete init.credentials;
+  }
+  return fetch(apiUrl(path), init);
+}
+
+/* ============================================================
+ * 基址选择：直连 → 中继 → 离线（工单 P1）
+ *
+ * 一台手机记两个地址：`home`（家里/局域网的直连源）与 `relay`（中转域名）。
+ * 每次启动按顺序探一次，选第一个「真是那台机器」的；都不通就进离线态——
+ * **不静默连到别的实例**，也不把用户扔在空白页（历史与产物仍可看）。
+ * ============================================================ */
+
+const PROBE_TIMEOUT = 800;      // 工单 P1：上次地址 800ms 探测
+
+/** 探一个基址：能通、且 instance_id 对得上才算数。 */
+async function probeBase(base, instanceId) {
+  const prefix = String(base || '').replace(/\/+$/, '');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT);
+  try {
+    const res = await fetch(`${prefix}/m/instance`, {
+      signal: ctrl.signal,
+      cache: 'no-store',
+      // 同源才带 cookie；跨源（中继/局域网 IP）靠 Authorization，带 cookie 会被拦
+      credentials: prefix ? 'omit' : 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => null);
+    // 只认「同一台」：同名服务、路由器把地址分给了别的机器、手工改地址，
+    // 全部在这里挡住（工单 §1.2 要求 2）
+    return !!(data && data.instance_id && data.instance_id === instanceId);
+  } catch (_) {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * @returns {Promise<{ok:boolean, base:string, via:'direct'|'relay'|'offline'}>}
+ */
+async function resolveBase(binding) {
+  const iid = binding.instance_id || '';
+  const home = binding.home || binding.base || '';
+  const candidates = [{ base: home, via: 'direct' }];
+  if (binding.relay && binding.relay !== home) {
+    candidates.push({ base: binding.relay, via: 'relay' });
+  }
+  for (const c of candidates) {
+    if (await probeBase(c.base, iid)) return { ok: true, base: c.base, via: c.via };
+  }
+  return { ok: false, base: home, via: 'offline' };
+}
+
+/** 走通的那条路记下来，下次先试它；直连地址单独留一份，回家时会自动切回来。 */
+function persistRoute(binding, route) {
+  const next = Object.assign({}, binding, { base: route.base, via: route.via });
+  if (route.via === 'direct') {
+    next.home = route.base;
+  } else if (route.via === 'relay') {
+    next.relay = route.base;
+    if (binding.home) next.home = binding.home;
+  }
+  try { saveBinding(next); } catch (_) { /* 隐私模式：本次会话内存里生效即可 */ }
+  return next;
+}
+
+async function retryRoute() {
+  if (!runtime.binding) return;
+  if (el.offlineRetry) el.offlineRetry.disabled = true;
+  try {
+    const route = await resolveBase(runtime.binding);
+    if (route.ok) {
+      persistRoute(runtime.binding, route);
+      runtime.offline = false;
+      location.reload();     // 重载最干净：握手、产物、SSE 全按新基址重来
+      return;
+    }
+    runtime.offline = true;
+  } finally {
+    if (el.offlineRetry) el.offlineRetry.disabled = false;
+    if (el.offline) el.offline.classList.toggle('hidden', !runtime.offline);
+  }
+}
 
 /* ============================================================
  * i18n
@@ -288,9 +435,17 @@ function renderChips() {
  * 会话状态
  * ============================================================ */
 
+/** 会话历史的存储键：已绑定时带 instance_id，重绑后天然看不到上一台的对话。 */
+function historyKey() {
+  const iid = runtime.binding && runtime.binding.instance_id;
+  return iid ? `${STORAGE.history}.${iid}` : STORAGE.history;
+}
+
 function loadHistory() {
   try {
-    const raw = localStorage.getItem(STORAGE.history);
+    let raw = localStorage.getItem(historyKey());
+    // 未绑定（管理员 cookie 旧路径）时兼容读一次 v1 历史，避免升级后掉对话
+    if (!raw && !runtime.binding) raw = localStorage.getItem(STORAGE.historyLegacy);
     if (!raw) return [];
     const arr = JSON.parse(raw);
     if (!Array.isArray(arr)) return [];
@@ -306,7 +461,7 @@ function saveHistory(immediate) {
     saveTimer = 0;
     try {
       const trimmed = runtime.history.slice(-MAX_HISTORY);
-      localStorage.setItem(STORAGE.history, JSON.stringify(trimmed));
+      localStorage.setItem(historyKey(), JSON.stringify(trimmed));
     } catch (_) { /* 隐私模式/超配额：不影响本次会话 */ }
   };
   if (immediate) {
@@ -586,7 +741,8 @@ function syncSendState() {
   const hasText = el.input.value.trim().length > 0;
   // 只有附件没有文字也能发（后端要求 message 非空，提交时补一句占位文案）
   const canSend = (hasText || runtime.pending.length > 0) && runtime.uploading === 0;
-  el.btnSend.disabled = runtime.busy || !canSend;
+  // 离线（家里不可达）时禁止发送：点了也只会得到一个难看的网络错误
+  el.btnSend.disabled = runtime.busy || !canSend || runtime.offline;
   el.btnStop.classList.toggle('hidden', !runtime.busy);
   el.btnSend.classList.toggle('hidden', runtime.busy);
   el.btnAttach.disabled = runtime.busy;
@@ -646,19 +802,21 @@ async function submit() {
 
   let finished = false;
   try {
-    const res = await fetch(API.chatStream, {
+    const res = await apiFetch(API.chatStream, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      credentials: 'same-origin',
-      cache: 'no-store',
       // attachments 只传 rel_path：正文由桌面端从工作区自己读，
       // 手机端不解析、不解释，也不把文件内容塞进请求体。
       body: JSON.stringify({ message: text, history: priorTurns, attachments }),
       signal: runtime.abort.signal,
     });
 
-    if (res.status === 401 || res.status === 403) {
-      showGate();
+    if (res.status === 401) {
+      handleAuthFailure();
+      return;
+    }
+    if (res.status === 403) {
+      showError(t('error.scope'));
       return;
     }
     if (!res.ok || !res.body) {
@@ -775,10 +933,9 @@ async function stop() {
   const runId = runtime.runId;
   if (runId) {
     try {
-      await fetch(API.chatCancel, {
+      await apiFetch(API.chatCancel, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
         body: JSON.stringify({ run_id: runId }),
       });
     } catch (_) { /* 取消失败也要断流，避免前端一直转 */ }
@@ -829,10 +986,14 @@ async function uploadOne(item) {
   const form = new FormData();
   form.append('file', item.file, item.name);
   try {
-    const res = await fetch(API.upload, { method: 'POST', body: form, credentials: 'same-origin' });
-    if (res.status === 401 || res.status === 403) {
-      showGate();
+    const res = await apiFetch(API.upload, { method: 'POST', body: form });
+    if (res.status === 401) {
+      handleAuthFailure();
       throw new Error('auth');
+    }
+    if (res.status === 403) {
+      showError(t('error.scope'));
+      throw new Error('scope');
     }
     const data = await res.json().catch(() => null);
     if (!res.ok || !data || !data.success) {
@@ -844,7 +1005,9 @@ async function uploadOne(item) {
     item.state = item.rel_path ? 'ready' : 'failed';
   } catch (err) {
     item.state = 'failed';
-    if (err && err.message !== 'auth') showError(t('attach.failed', { name: item.name }));
+    if (err && err.message !== 'auth' && err.message !== 'scope') {
+      showError(t('attach.failed', { name: item.name }));
+    }
   } finally {
     item.file = null;
     renderPending();
@@ -917,8 +1080,23 @@ function extOf(name) {
   return i < 0 ? '' : String(name).slice(i + 1).toLowerCase();
 }
 
+/**
+ * 给「浏览器自己发起的请求」补 token。
+ *
+ * iframe / img / <a download> 由浏览器直接取字节，没法加 Authorization 头，
+ * 只能把 token 放进 query（服务端仅对 GET 认这个参数）。这是 P0 的已知
+ * 取舍：只对 GET 生效、scope 不变，token 会上 nginx access_log —— 真机
+ * 部署时 access_log 应排除 /admin/agent-matrix/ 的记录（记入风险清单）。
+ */
+function withToken(url) {
+  const token = (runtime.binding && runtime.binding.device_token) || '';
+  if (!token) return apiUrl(url);
+  const full = apiUrl(url);
+  return `${full}${full.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+}
+
 function rawUrl(relPath, download) {
-  return `${API.raw}?rel_path=${encodeURIComponent(relPath)}${download ? '&download=1' : ''}`;
+  return withToken(`${API.raw}?rel_path=${encodeURIComponent(relPath)}${download ? '&download=1' : ''}`);
 }
 
 function previewNote(text) {
@@ -969,8 +1147,8 @@ async function openPreview(relPath, name) {
 
   if (TEXT_EXT.has(ext)) {
     try {
-      const res = await fetch(rawUrl(relPath, false), { credentials: 'same-origin' });
-      if (res.status === 401 || res.status === 403) { showGate(); return; }
+      const res = await apiFetch(rawUrl(relPath, false));
+      if (res.status === 401) { handleAuthFailure(); return; }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
       const doc = document.createElement('div');
@@ -1016,11 +1194,23 @@ const ASR = {
   modelUrl: '',
   model: null,
   loading: null,
-  recorder: null,
-  chunks: [],
+  // 流式识别期间的运行时对象（AudioContext / 节点 / 识别器）
+  ctx: null,
+  src: null,
+  proc: null,
+  rec: null,
   stream: null,
   recording: false,
   busy: false,
+  cancelled: false,
+  // 文本：final 是已定稿，partial 是识别器还在改的尾巴
+  finalText: '',
+  partial: '',
+  // 计时 / 波形
+  startedAt: 0,
+  tickId: 0,
+  rafId: 0,
+  levels: [],
 };
 
 async function initAsr() {
@@ -1060,129 +1250,260 @@ function ensureModel() {
   return ASR.loading;
 }
 
+/* ---------- 听写态 DOM ---------- */
+const dic = {
+  root: $('dictation'),
+  status: $('dic-status'),
+  text: $('dic-text'),
+  timer: $('dic-timer'),
+  wave: $('dic-wave'),
+  dot: $('dic-dot'),
+  done: $('dic-done'),
+  cancel: $('dic-cancel'),
+};
+
+function openDictation() {
+  ASR.finalText = '';
+  ASR.partial = '';
+  ASR.cancelled = false;
+  ASR.levels = new Array(48).fill(0);
+  ASR.flushResolve = null;
+  dic.text.innerHTML = '';
+  dic.timer.textContent = '0:00';
+  dic.status.textContent = t('dictation.preparing');
+  dic.dot.classList.remove('hidden');
+  dic.done.disabled = true;
+  dic.root.classList.remove('hidden');
+}
+
+function closeDictation() {
+  dic.root.classList.add('hidden');
+  dic.dot.classList.add('hidden');
+  if (ASR.tickId) { clearInterval(ASR.tickId); ASR.tickId = 0; }
+  if (ASR.rafId) { cancelAnimationFrame(ASR.rafId); ASR.rafId = 0; }
+}
+
+function renderDictationText() {
+  const bits = [];
+  if (ASR.finalText) bits.push(`<span class="fin">${escapeHtml(ASR.finalText)}</span>`);
+  if (ASR.partial) bits.push(`<span class="partial">${escapeHtml(ASR.partial)}</span>`);
+  if (!bits.length) bits.push(`<span class="ph">${escapeHtml(t('dictation.placeholder'))}</span>`);
+  dic.text.innerHTML = bits.join(' ');
+  dic.text.scrollTop = dic.text.scrollHeight;
+}
+
+function tickTimer() {
+  const sec = Math.floor((Date.now() - ASR.startedAt) / 1000);
+  dic.timer.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+/* ---------- 波形：每块音频算一次 RMS，画成左右滚动的柱 ---------- */
+function pushLevel(v) {
+  ASR.levels.push(v);
+  if (ASR.levels.length > 48) ASR.levels.shift();
+}
+
+function drawWave() {
+  const cvs = dic.wave;
+  const dpr = window.devicePixelRatio || 1;
+  const w = cvs.clientWidth;
+  const h = cvs.clientHeight;
+  if (!w || !h) { ASR.rafId = requestAnimationFrame(drawWave); return; }
+  if (cvs.width !== Math.round(w * dpr) || cvs.height !== Math.round(h * dpr)) {
+    cvs.width = Math.round(w * dpr);
+    cvs.height = Math.round(h * dpr);
+  }
+  const g = cvs.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = getComputedStyle(cvs).color || '#0af';
+
+  const n = ASR.levels.length;
+  const gap = 3;
+  const bw = Math.max(2, (w - gap * (n - 1)) / n);
+  const mid = h / 2;
+  for (let i = 0; i < n; i += 1) {
+    // 归一化时留一点上限，避免偶发爆音把整条波形压扁
+    const lv = Math.min(1, ASR.levels[i] * 6);
+    const bh = Math.max(2, lv * (h - 8));
+    const x = i * (bw + gap);
+    const y = mid - bh / 2;
+    g.globalAlpha = 0.35 + 0.65 * (i / n);
+    g.beginPath();
+    if (g.roundRect) g.roundRect(x, y, bw, bh, bw / 2);
+    else g.rect(x, y, bw, bh);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+  ASR.rafId = requestAnimationFrame(drawWave);
+}
+
 async function toggleMic() {
-  if (ASR.busy) return;
-  if (ASR.recording) { stopRecording(); return; }
-  if (!navigator.mediaDevices || !window.MediaRecorder) {
+  if (ASR.busy || ASR.recording) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     showError(t('voice.unsupported'));
     return;
   }
   ASR.busy = true;
-  el.btnMic.classList.add('busy');
-  const placeholder = el.input.getAttribute('placeholder');
+  openDictation();
   let stream = null;
   try {
-    // 先要麦克风权限：被拒就立刻失败，别为了一个没授权的操作先下 43MB
+    // 先要权限：被拒立刻失败，别为了一个没授权的操作先下 43MB
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    ASR.stream = stream;
     if (!ASR.model) {
-      // 首次要下 43MB，用占位文案告诉用户在等什么，别让人以为卡死
-      el.input.setAttribute('placeholder', t('voice.loading'));
+      dic.status.textContent = t('voice.loading');
       await ensureModel();
-      el.input.setAttribute('placeholder', placeholder || t('composer.placeholder'));
     }
-    startRecording(stream);
+    // 模型可能要下 43MB。这期间用户随时可能点取消：此时流已经拿到，
+    // 若还往下走就会用一条已停止的轨道去建音频图，白白报错。
+    if (ASR.cancelled) return;
+    dic.done.disabled = false;
+    startStreaming(stream);
   } catch (err) {
     if (stream) stream.getTracks().forEach((track) => track.stop());
-    el.input.setAttribute('placeholder', placeholder || t('composer.placeholder'));
-    if (err && err.name === 'NotAllowedError') showError(t('voice.denied'));
-    else showError(t('voice.failed'));
-  } finally {
-    ASR.busy = false;
-    el.btnMic.classList.remove('busy');
-  }
-}
-
-function startRecording(stream) {
-  ASR.stream = stream;
-  ASR.chunks = [];
-  const recorder = new MediaRecorder(stream);
-  recorder.ondataavailable = (e) => {
-    if (e.data && e.data.size) ASR.chunks.push(e.data);
-  };
-  recorder.onstop = () => {
-    stream.getTracks().forEach((track) => track.stop());
     ASR.stream = null;
-    ASR.recording = false;
-    el.btnMic.classList.remove('recording');
-    const type = ASR.chunks.length ? ASR.chunks[0].type : 'audio/webm';
-    const blob = new Blob(ASR.chunks, { type });
-    ASR.chunks = [];
-    if (blob.size) transcribe(blob);
-  };
-  recorder.start();
-  ASR.recorder = recorder;
-  ASR.recording = true;
-  el.btnMic.classList.add('recording');
-  el.btnMic.setAttribute('title', t('voice.stop'));
-}
-
-function stopRecording() {
-  const rec = ASR.recorder;
-  if (rec && rec.state !== 'inactive') rec.stop();
-}
-
-async function transcribe(blob) {
-  ASR.busy = true;
-  el.btnMic.classList.add('busy');
-  try {
-    const model = await ensureModel();
-    const raw = await blob.arrayBuffer();
-    const ctx = new AudioContext();
-    try {
-      const decoded = await ctx.decodeAudioData(raw.slice(0));
-      const TARGET = 16000;
-      let pcm;
-      if (decoded.sampleRate === TARGET && decoded.numberOfChannels === 1) {
-        pcm = decoded.getChannelData(0);
-      } else {
-        // Vosk 只吃 16kHz 单声道；设备麦克风常见 44.1/48k
-        const frames = Math.ceil(decoded.duration * TARGET);
-        const offline = new OfflineAudioContext(1, frames, TARGET);
-        const source = offline.createBufferSource();
-        source.buffer = decoded;
-        source.connect(offline.destination);
-        source.start(0);
-        pcm = (await offline.startRendering()).getChannelData(0);
-      }
-      const audio = ctx.createBuffer(1, pcm.length, TARGET);
-      audio.copyToChannel(pcm, 0);
-
-      // vosk-browser 没有 finalResult()，结果走 result 事件：
-      // acceptWaveform(音频) → retrieveFinalResult() → 等 'result' 事件。
-      // （桌面端 useSpeech.ts 里写的是 finalResult()，那是个不存在的方法，
-      //   所以桌面端的本地 Vosk 一直在抛错后被 catch 吞掉，实际从未生效。）
-      const recognizer = new model.KaldiRecognizer(TARGET);
-      try {
-        const text = await new Promise((resolve) => {
-          const parts = [];
-          const timer = setTimeout(() => resolve(parts.join(' ').trim()), 6000);
-          recognizer.on('result', (msg) => {
-            const piece = (msg && msg.result && msg.result.text) || '';
-            if (!piece) return;
-            parts.push(String(piece).trim());
-            clearTimeout(timer);
-            resolve(parts.join(' ').trim());
-          });
-          recognizer.acceptWaveform(audio);
-          recognizer.retrieveFinalResult();
-        });
-        if (text) insertText(text);
-        else showError(t('voice.empty'));
-      } finally {
-        try { recognizer.remove(); } catch (_) {}
-      }
-    } finally {
-      try { await ctx.close(); } catch (_) {}
+    closeDictation();
+    if (err && err.name === 'NotAllowedError') showError(t('voice.denied'));
+    else {
+      console.error('[voice] start failed:', err);
+      showError(t('voice.failed'));
     }
-  } catch (err) {
-    // 语音链路涉及 wasm/解码/重采样，出错信息必须留在控制台，否则只剩「失败」两个字没法查
-    console.error('[voice] transcribe failed:', err);
-    showError(t('voice.failed'));
   } finally {
     ASR.busy = false;
-    el.btnMic.classList.remove('busy');
   }
 }
+
+/* 线性重采样：万一浏览器不认 16k 的 AudioContext，就在喂给 Vosk 前自己降到 16k */
+function resample16k(input, rate) {
+  if (rate === 16000) return input;
+  const ratio = rate / 16000;
+  const outLen = Math.floor(input.length / ratio);
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i += 1) {
+    const pos = i * ratio;
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(i0 + 1, input.length - 1);
+    const frac = pos - i0;
+    out[i] = input[i0] * (1 - frac) + input[i1] * frac;
+  }
+  return out;
+}
+
+function startStreaming(stream) {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) throw new Error('no AudioContext');
+  // 尽量直接要 16k：采集侧重采样比自己算准，算不准就退回手工降采样
+  const ctx = new Ctx({ sampleRate: 16000 });
+  const rate = ctx.sampleRate || 16000;
+  const src = ctx.createMediaStreamSource(stream);
+  // ScriptProcessor 虽已废弃，但仍是 Android Chrome / iOS Safari 上唯一稳定的流式入口
+  const proc = ctx.createScriptProcessor(1024, 1, 1);
+  const recognizer = new ASR.model.KaldiRecognizer(16000);
+
+  recognizer.on('result', (msg) => {
+    const piece = String((msg && msg.result && msg.result.text) || '').trim();
+    if (piece) {
+      ASR.finalText = ASR.finalText ? `${ASR.finalText} ${piece}` : piece;
+      ASR.partial = '';
+      renderDictationText();
+    }
+    // 收尾时 retrieveFinalResult() 会把尾巴从 result 事件吐出来，这里放行
+    if (ASR.flushResolve) { const done = ASR.flushResolve; ASR.flushResolve = null; done(); }
+  });
+  recognizer.on('partialresult', (msg) => {
+    ASR.partial = String((msg && msg.result && msg.result.partial) || '').trim();
+    renderDictationText();
+  });
+
+  proc.onaudioprocess = (ev) => {
+    if (!ASR.recording) return;
+    const ch = ev.inputBuffer.getChannelData(0);
+    let sum = 0;
+    for (let i = 0; i < ch.length; i += 1) sum += ch[i] * ch[i];
+    pushLevel(Math.sqrt(sum / ch.length));
+    try {
+      const pcm = resample16k(ch, rate);
+      const buf = new AudioBuffer({ length: pcm.length, sampleRate: 16000, numberOfChannels: 1 });
+      buf.copyToChannel(pcm, 0);
+      recognizer.acceptWaveform(buf);
+    } catch (err) {
+      // 单块失败不该中断整段听写，留在控制台即可
+      console.error('[voice] acceptWaveform failed:', err);
+    }
+  };
+
+  src.connect(proc);
+  // 必须接到 destination，ScriptProcessor 才会被驱动；输出的是静音，不会外放
+  proc.connect(ctx.destination);
+
+  Object.assign(ASR, { ctx, src, proc, rec: recognizer, recording: true });
+  ASR.startedAt = Date.now();
+  ASR.tickId = setInterval(tickTimer, 500);
+  ASR.rafId = requestAnimationFrame(drawWave);
+  dic.status.textContent = t('dictation.listening');
+  renderDictationText();
+}
+
+function teardownAudio() {
+  ASR.recording = false;
+  try { if (ASR.proc) ASR.proc.disconnect(); } catch (_) {}
+  try { if (ASR.src) ASR.src.disconnect(); } catch (_) {}
+  try { if (ASR.stream) ASR.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+  ASR.proc = null;
+  ASR.src = null;
+  ASR.stream = null;
+}
+
+function disposeRecognizer() {
+  try { if (ASR.rec) ASR.rec.remove(); } catch (_) {}
+  ASR.rec = null;
+  const ctx = ASR.ctx;
+  ASR.ctx = null;
+  if (ctx) { try { ctx.close(); } catch (_) {} }
+}
+
+/* 收尾：把还在缓冲区里的音频定稿。最多等 1.2 秒，等不到就用已有文本 */
+function flushRecognizer() {
+  return new Promise((resolve) => {
+    const rec = ASR.rec;
+    if (!rec) { resolve(); return; }
+    let settled = false;
+    const done = () => { if (!settled) { settled = true; resolve(); } };
+    ASR.flushResolve = done;
+    setTimeout(done, 1200);
+    try { rec.retrieveFinalResult(); } catch (_) { done(); }
+  });
+}
+
+async function finishDictation() {
+  if (!ASR.recording) return;
+  dic.done.disabled = true;
+  teardownAudio();
+  dic.status.textContent = t('dictation.finishing');
+  await flushRecognizer();
+  disposeRecognizer();
+  let text = ASR.finalText.trim();
+  if (!text) text = ASR.partial.trim();
+  closeDictation();
+  if (text) insertText(text);
+  else showError(t('voice.empty'));
+}
+
+function cancelDictation() {
+  ASR.cancelled = true;
+  // 无条件释放：模型还在下载时点取消，recording 仍是 false，但麦克风已经开着
+  teardownAudio();
+  disposeRecognizer();
+  ASR.finalText = '';
+  ASR.partial = '';
+  closeDictation();
+}
+
+/* 旧的「录完整段再转写」路径已移除：
+ * 它要等 MediaRecorder 停止、再 decodeAudioData → OfflineAudioContext 重采样，
+ * 用户按完到出字之间有 1~3 秒空窗，且整段录完才知道识别失败。
+ * 现在改为 ScriptProcessor 分块喂 KaldiRecognizer，partialresult 边听边出字。 */
 
 function insertText(text) {
   const current = el.input.value;
@@ -1210,8 +1531,8 @@ const ARTIFACTS = { items: [], seen: new Set(), loaded: false };
 
 async function fetchArtifacts() {
   try {
-    const res = await fetch(API.artifacts, { credentials: 'same-origin', cache: 'no-store' });
-    if (res.status === 401 || res.status === 403) { showGate(); return null; }
+    const res = await apiFetch(API.artifacts);
+    if (res.status === 401) { handleAuthFailure(); return null; }
     if (!res.ok) return null;
     const data = await res.json();
     const items = (data && data.data && data.data.items) || [];
@@ -1324,15 +1645,15 @@ async function openArtifact(item) {
   if (!fmt) return;
 
   el.previewTitle.textContent = item.title || item.id;
-  el.previewDownload.setAttribute('href', API.artifactDownload(item.id, fmt));
+  el.previewDownload.setAttribute('href', withToken(API.artifactDownload(item.id, fmt)));
   el.previewDownload.setAttribute('download', '');
   el.preview.classList.remove('hidden');
   previewNote(t('preview.loading'));
 
   if (fmt === 'md') {
     try {
-      const res = await fetch(API.artifactText(item.id), { credentials: 'same-origin' });
-      if (res.status === 401 || res.status === 403) { showGate(); return; }
+      const res = await apiFetch(API.artifactText(item.id));
+      if (res.status === 401) { handleAuthFailure(); return; }
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       const content = (data && data.data && data.data.content) || '';
@@ -1348,11 +1669,11 @@ async function openArtifact(item) {
   }
 
   // xlsx / pptx：先用 HEAD 探状态，避免把 202/503 的 JSON 直接塞进 iframe
-  const url = API.artifactPreview(item.id, fmt);
+  const url = withToken(API.artifactPreview(item.id, fmt));
   for (let attempt = 0; attempt < 20; attempt += 1) {
     let status = 0;
     try {
-      const res = await fetch(url, { method: 'HEAD', credentials: 'same-origin' });
+      const res = await apiFetch(url, { method: 'HEAD' });
       status = res.status;
     } catch (_) {
       status = 0;
@@ -1407,27 +1728,255 @@ async function announceNewArtifacts(bubble) {
 }
 
 /* ============================================================
- * 登录态
+ * 登录态 / 设备绑定
+ *
+ * 三条路径，优先级从高到低：
+ *  1. 已绑定 → Ed25519 握手；失败分两类：
+ *       认证类（401 / instance 不符 / 本机没有私钥）→ 清绑定，进配对页
+ *       网络类 → 不阻塞，进界面（后续请求自然会报）
+ *  2. 未绑定但管理员 cookie 仍有效 → 旧路径，兼容一个版本（方案 P0 风险条款）
+ *  3. 都没有 → 配对页
  * ============================================================ */
 
 function showGate() {
   el.boot.classList.add('hidden');
   el.app.classList.add('hidden');
+  if (el.pair) el.pair.classList.add('hidden');
   el.gate.classList.remove('hidden');
+}
+
+function showPair(reason) {
+  el.boot.classList.add('hidden');
+  el.app.classList.add('hidden');
+  el.gate.classList.add('hidden');
+  if (!el.pair) return;
+  el.pair.classList.remove('hidden');
+  if (el.pairNote) {
+    el.pairNote.textContent = reason ? t(`pair.reason.${reason}`) : '';
+    el.pairNote.classList.toggle('hidden', !reason);
+  }
+  // 配对地址形如 /m/#pair=123456：扫出来直接填好，用户只按一次确认
+  const m = /(?:^|[#&])pair=(\d{6})/.exec(location.hash || '');
+  if (m && el.pairCode && !el.pairCode.value) el.pairCode.value = m[1];
+  if (el.pairCode) setTimeout(() => el.pairCode.focus(), 60);
+}
+
+function enterApp() {
+  el.boot.classList.add('hidden');
+  el.gate.classList.add('hidden');
+  if (el.pair) el.pair.classList.add('hidden');
+  el.app.classList.remove('hidden');
+  if (el.offline) el.offline.classList.toggle('hidden', !runtime.offline);
+  syncSendState();
+  // 显示后再量高度：隐藏状态下 scrollHeight 为 0，会让输入框初始高度算错
+  autoGrow();
+  if (runtime.history.length) scrollToBottom(false);
+}
+
+/** 401：绑定失效（被吊销 / 桌面端重装）。清掉绑定进配对页，绝不停在空白页。 */
+function handleAuthFailure() {
+  if (runtime.binding) {
+    clearBinding();
+    runtime.binding = null;
+    showPair('expired');
+    return;
+  }
+  showGate();
+}
+
+/** 握手失败里哪些是「必须重新配对」，哪些只是网络抖动。 */
+function isTerminalAuthError(code) {
+  const s = String(code || '');
+  if (!s) return false;
+  if (s === 'instance_mismatch' || s === 'no-keypair' || s === 'no_binding') return true;
+  if (s.includes('HTTP 401') || s.includes('HTTP 403')) return true;
+  return /not active|re-?pair/i.test(s);
 }
 
 async function checkAuth() {
   try {
-    const res = await fetch(API.authProbe, {
-      headers: { Accept: 'application/json' },
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
+    const res = await apiFetch(API.authProbe, { headers: { Accept: 'application/json' } });
     return res.status !== 401 && res.status !== 403;
   } catch (_) {
     // 网络异常不代表未登录，交给后续请求报错
     return true;
   }
+}
+
+/* ---------------- 配对页 ---------------- */
+
+function defaultDeviceName() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone/i.test(ua)) return 'iPhone';
+  if (/iPad/i.test(ua)) return 'iPad';
+  if (/Android/i.test(ua)) return 'Android';
+  return 'mobile';
+}
+
+function showPairError(msg) {
+  if (!el.pairNote) return;
+  el.pairNote.textContent = msg;
+  el.pairNote.classList.remove('hidden');
+}
+
+function pairErrorText(code) {
+  if (code === 'instance_mismatch') return t('pair.mismatch');
+  if (code === 'no_ed25519' || code === 'no-keypair') return t('pair.unsupported');
+  return t('pair.failed');
+}
+
+async function setupPairing() {
+  const key = await ensureKeypair();
+  if (!key.supported) {
+    if (el.pairSubmit) el.pairSubmit.disabled = true;
+    if (el.pairHint) el.pairHint.textContent = t('pair.unsupported');
+    return;
+  }
+  if (el.pairName && !el.pairName.value) el.pairName.value = defaultDeviceName();
+}
+
+async function submitPair(event) {
+  if (event) event.preventDefault();
+  const code = (el.pairCode && el.pairCode.value || '').trim();
+  if (!/^\d{6}$/.test(code)) { showPairError(t('pair.badCode')); return; }
+  // 配对是一次性动作：此刻的基址来自用户手填的地址，而不是「上次用过的」——
+  // 否则第一次配对（还没有任何绑定）永远只能打同源。
+  const typed = el.pairAddr ? el.pairAddr.value : '';
+  const base = normalizeBase(typed);
+  if (typed.trim() && !base) { showPairError(t('pair.badAddr')); return; }
+  const at = (p) => `${base}${p}`;
+  if (el.pairSubmit) el.pairSubmit.disabled = true;
+
+  try {
+    const out = await pairWithCode({
+      code,
+      deviceName: ((el.pairName && el.pairName.value) || '').trim() || defaultDeviceName(),
+      url: at(API.pairClaim),
+      base,
+    });
+    if (!out.ok) {
+      showPairError(pairErrorText(out.error));
+      if (el.pairSubmit) el.pairSubmit.disabled = false;
+      return;
+    }
+    const hs = await handshake(out.binding, {
+      challenge: at(API.authChallenge),
+      verify: at(API.authVerify),
+    });
+    if (!hs.ok) {
+      showPairError(pairErrorText(hs.error));
+      if (el.pairSubmit) el.pairSubmit.disabled = false;
+      return;
+    }
+    runtime.binding = hs.binding;
+    // 重载让历史切到本 instance 的桶，也顺便刷新 SW 预热，状态最干净
+    location.reload();
+  } catch (_) {
+    showPairError(t('pair.failed'));
+    if (el.pairSubmit) el.pairSubmit.disabled = false;
+  }
+}
+
+/* ============================================================
+ * 扫码配对
+ *
+ * 二维码内容由桌面端 `/m/pair/code` 生成（pair_payload）：
+ *   {v:1, code:"123456", iid:"<uuid>", bases:["http://192.168.1.5:8084/", ...], relay:"https://.../"}
+ *
+ * 为什么不是「扫码打开网页」：PWA 必须从 https 源加载（Service Worker 要求安全上下文），
+ * 而桌面端在局域网里只有 http。所以扫码的正确语义是**在已打开的页面里读出参数**，
+ * 而不是让浏览器跳到一个连不上的地址。
+ *
+ * 兼容旧格式：`...#pair=123456` 仍然可用（只填码，地址留空=当前源）。
+ * ============================================================ */
+
+const SCAN = { detector: null, stream: null, timer: 0, running: false, busy: false };
+
+function closeScan() {
+  SCAN.running = false;
+  if (SCAN.timer) { clearTimeout(SCAN.timer); SCAN.timer = 0; }
+  if (SCAN.stream) {
+    SCAN.stream.getTracks().forEach((track) => track.stop());
+    SCAN.stream = null;
+  }
+  if (el.scanVideo) el.scanVideo.srcObject = null;
+  if (el.scan) el.scan.classList.add('hidden');
+}
+
+/** 从扫码文本里取码与地址。
+ *  返回 'ok'（码+地址都拿到）、'nobase'（码拿到了但页面协议不允许用这个地址）
+ *  或 'nopair'（根本不是配对码）。 */
+function applyPairPayload(text) {
+  let payload = null;
+  try { payload = JSON.parse(text); } catch (_) { payload = null; }
+  if (!payload || !payload.code) {
+    const legacy = /#pair=(\d{6})/.exec(String(text || ''));
+    if (legacy) { el.pairCode.value = legacy[1]; return 'ok'; }
+    return 'nopair';
+  }
+  el.pairCode.value = String(payload.code).slice(0, 6);
+  const bases = (Array.isArray(payload.bases) ? payload.bases : []).filter(Boolean);
+  // https 页面不能请求 http 地址（混合内容会被浏览器直接拦掉），
+  // 所以 https 场景只认 https 基址；http 场景优先最近的局域网地址。
+  const httpsBase = bases.find((u) => /^https:\/\//i.test(u)) || '';
+  const chosen = location.protocol === 'https:' ? httpsBase : (bases[0] || httpsBase);
+  if (!chosen) return 'nobase';
+  el.pairAddr.value = chosen;
+  return 'ok';
+}
+
+async function openScan() {
+  if (!('BarcodeDetector' in window)) { showPairError(t('pair.scanUnsupported')); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showPairError(t('pair.scanUnsupported'));
+    return;
+  }
+  try {
+    const formats = await window.BarcodeDetector.getSupportedFormats().catch(() => []);
+    if (formats.length && !formats.includes('qr_code')) {
+      showPairError(t('pair.scanUnsupported'));
+      return;
+    }
+    SCAN.detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+    SCAN.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false,
+    });
+    el.scanVideo.srcObject = SCAN.stream;
+    await el.scanVideo.play().catch(() => {});
+    el.scan.classList.remove('hidden');
+    SCAN.running = true;
+    scanTick();
+  } catch (err) {
+    closeScan();
+    if (err && err.name === 'NotAllowedError') showPairError(t('pair.scanDenied'));
+    else {
+      console.error('[scan] open failed:', err);
+      showPairError(t('pair.scanUnsupported'));
+    }
+  }
+}
+
+async function scanTick() {
+  if (!SCAN.running || SCAN.busy) return;
+  SCAN.busy = true;
+  try {
+    const found = await SCAN.detector.detect(el.scanVideo);
+    const text = found && found.length ? (found[0].rawValue || '') : '';
+    if (text) {
+      const verdict = applyPairPayload(text);
+      closeScan();
+      if (verdict === 'ok') { submitPair(); return; }
+      showPairError(t(verdict === 'nobase' ? 'pair.scanNeedRelay' : 'pair.scanNotPair'));
+      return;
+    }
+  } catch (err) {
+    // 单帧失败（对焦未完成等）不中断，继续下一帧
+    console.debug('[scan] detect skipped:', err && err.message);
+  } finally {
+    SCAN.busy = false;
+  }
+  if (SCAN.running) SCAN.timer = setTimeout(scanTick, 220);
 }
 
 /* ============================================================
@@ -1453,6 +2002,7 @@ function closeSheet() {
 }
 
 function bindUI() {
+  if (el.offlineRetry) el.offlineRetry.addEventListener('click', retryRoute);
   el.composer.addEventListener('submit', (e) => {
     e.preventDefault();
     submit();
@@ -1487,6 +2037,8 @@ function bindUI() {
   el.artifactsClose.addEventListener('click', closeArtifacts);
   el.artifactsReload.addEventListener('click', () => openArtifactsPanel());
   el.btnMic.addEventListener('click', toggleMic);
+  dic.done.addEventListener('click', finishDictation);
+  dic.cancel.addEventListener('click', cancelDictation);
 
   el.btnMenu.addEventListener('click', () => {
     el.sheet.classList.contains('hidden') ? openSheet() : closeSheet();
@@ -1527,6 +2079,15 @@ function bindUI() {
     closeSheet();
     location.reload();
   });
+
+  if (el.pairForm) el.pairForm.addEventListener('submit', submitPair);
+  if (el.pairScan) el.pairScan.addEventListener('click', openScan);
+  if (el.scanClose) el.scanClose.addEventListener('click', closeScan);
+  if (el.pairCode) {
+    el.pairCode.addEventListener('input', () => {
+      el.pairCode.value = el.pairCode.value.replace(/\D/g, '').slice(0, 6);
+    });
+  }
 
   $('gate-login').setAttribute('href', API.login);
 
@@ -1569,6 +2130,33 @@ async function boot() {
   applyI18n();
   applyBrand();
 
+  // 先定绑定，再读历史：历史键依赖 instance_id
+  runtime.binding = loadBinding();
+  let rebindRequired = false;
+  if (runtime.binding) {
+    // 先定「打哪台机器」：直连 → 中继。两条都不通只是网络问题，
+    // 不能当鉴权失败处理（那会把用户逼去重新配对，白折腾）
+    const route = await resolveBase(runtime.binding);
+    if (route.ok) {
+      runtime.binding = persistRoute(runtime.binding, route);
+      const hs = await handshake(runtime.binding, {
+        challenge: apiUrl(API.authChallenge),
+        verify: apiUrl(API.authVerify),
+      });
+      if (hs.ok) {
+        runtime.binding = hs.binding;
+      } else if (isTerminalAuthError(hs.error)) {
+        // 被吊销 / 换了实例 / 本机私钥没了 → 必须重新配对
+        // 此时**不**回退到管理员 cookie 路径：那等于绕过「只连这一台」
+        clearBinding();
+        runtime.binding = null;
+        rebindRequired = true;
+      }
+    } else {
+      runtime.offline = true;      // 家里那台机器现在够不着
+    }
+  }
+
   runtime.history = loadHistory();
   renderThread();
   bindUI();
@@ -1577,15 +2165,25 @@ async function boot() {
   initAsr();          // 异步探测语音资源，ready 才显示麦克风
   primeArtifacts();   // 历史产物标记为已见，避免被当成「本轮新生成」
 
-  const authed = await checkAuth();
-  if (!authed) { showGate(); return; }
+  if (rebindRequired) {
+    await setupPairing();
+    showPair('expired');
+    return;
+  }
 
-  el.boot.classList.add('hidden');
-  el.gate.classList.add('hidden');
-  el.app.classList.remove('hidden');
-  // 显示后再量高度：隐藏状态下 scrollHeight 为 0，会让输入框初始高度算错
-  autoGrow();
-  if (runtime.history.length) scrollToBottom(false);
+  if (runtime.binding) {
+    enterApp();
+    return;
+  }
+
+  // 未绑定：管理员 cookie 仍有效就走旧路径（兼容一个版本），否则要求配对
+  const legacy = await checkAuth();
+  if (legacy) {
+    enterApp();
+    return;
+  }
+  await setupPairing();
+  showPair('');
 }
 
 boot().catch((err) => {

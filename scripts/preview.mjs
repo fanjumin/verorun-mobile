@@ -263,12 +263,75 @@ async function readBody(req) {
   return (await readBodyBuffer(req)).toString('utf8');
 }
 
+/* ---- 设备绑定 mock 状态（P0） ----
+ * 预览服务器不验 Ed25519 签名：它只负责让配对流程在桌面上点得通。
+ * 真验签在核心仓 shared/device_token.py。 */
+const MOCK_INSTANCE_ID = 'preview-instance-0001';
+const MOCK_BINDING_ID = 'preview-binding-0001';
+const MOCK_DEVICE_TOKEN = 'dev_previewTokenPayload.mockSignature';
+/* --require-bind：登录探针在缺少 Bearer 时返回 401，用来验配对页 */
+const REQUIRE_BIND = process.argv.includes('--require-bind');
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const p = decodeURIComponent(url.pathname);
 
   if (p === '/m') { res.writeHead(302, { Location: '/m/' }); res.end(); return; }
   if (p === '/m/') return sendFile(res, path.join(SRC, 'index.html'));
+
+  // ---- 设备绑定（P0）mock：任意 6 位码都通过，不验签 ----
+  if (p === '/m/instance') {
+    return sendJSON(res, {
+      instance_id: MOCK_INSTANCE_ID, form: 'research',
+      brand_id: 'tarka', version: '0.0.0-preview',
+    });
+  }
+  if (p === '/m/pair/code' && req.method === 'POST') {
+    return sendJSON(res, {
+      success: true,
+      data: { code: '123456', expires_in: 300, instance_id: MOCK_INSTANCE_ID,
+              qr_text: `http://${req.headers.host}/m/#pair=123456` },
+    });
+  }
+  if (p === '/m/pair/claim' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (_) { body = {}; }
+    if (!/^\d{6}$/.test(String(body.code || ''))) {
+      return sendJSON(res, { success: false, error: 'pair code invalid or expired' }, 400);
+    }
+    if (!body.pubkey) return sendJSON(res, { success: false, error: 'invalid device public key' }, 400);
+    return sendJSON(res, {
+      success: true,
+      data: { device_token: MOCK_DEVICE_TOKEN, instance_id: MOCK_INSTANCE_ID,
+              binding_id: MOCK_BINDING_ID, device_name: body.device_name || 'mobile' },
+    });
+  }
+  if (p === '/m/auth/challenge' && req.method === 'POST') {
+    await readBody(req);
+    return sendJSON(res, {
+      success: true,
+      data: { nonce: `mock-nonce-${Date.now()}`, expires_in: 120, instance_id: MOCK_INSTANCE_ID },
+    });
+  }
+  if (p === '/m/auth/verify' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (_) { body = {}; }
+    if (!body.signature) return sendJSON(res, { success: false, error: 'signature verification failed' }, 401);
+    return sendJSON(res, {
+      success: true,
+      data: { ok: true, instance_id: MOCK_INSTANCE_ID, binding_id: body.binding_id || MOCK_BINDING_ID,
+              device_token: MOCK_DEVICE_TOKEN },
+    });
+  }
+  if (p === '/m/bindings') {
+    return sendJSON(res, {
+      success: true,
+      data: { instance_id: MOCK_INSTANCE_ID, items: [
+        { binding_id: MOCK_BINDING_ID, device_name: 'preview phone',
+          created_at: '2026-11-23T12:00:00', revoked: false, pubkey_hint: 'AAAA…' },
+      ] },
+    });
+  }
 
   if (p === '/m/brand') {
     try {
@@ -333,8 +396,13 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 登录探针：预览模式恒为已登录
-  if (p === '/admin/agent-matrix/chat/history') return sendJSON(res, { success: true, data: [] });
+  // 登录探针：默认恒为已登录；--require-bind 时模拟「未绑定且无 cookie」
+  if (p === '/admin/agent-matrix/chat/history') {
+    if (REQUIRE_BIND && !String(req.headers.authorization || '').startsWith('Bearer ')) {
+      return sendJSON(res, { success: false, error: 'Requires management permissions' }, 401);
+    }
+    return sendJSON(res, { success: true, data: [] });
+  }
 
   if (p === '/admin/agent-matrix/agent/cancel') {
     await readBody(req);
