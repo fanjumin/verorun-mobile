@@ -5,3 +5,15 @@ Thumbs.db
 dist/
 .venv*/
 __pycache__/
+
+# === Android 构建（工具产物与密钥不入库）===
+android/build/
+android/dist/
+android/keys/
+android/.cache/
+
+# === 品牌包：规范与骨架入库，实例品牌不入库 ===
+# 实例品牌含域名/包名/logo，属实例内容；换实例不必改这里
+brands/*
+!brands/README.md
+!brands/_example/
