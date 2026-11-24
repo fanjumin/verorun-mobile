@@ -5,8 +5,8 @@
 都来自 brands/<id>/brand.json，源码不动。
 
 用法:
-    python android/build.py --brand brands/tarka
-    python android/build.py --brand brands/tarka --version-code 2 --out dist/x.apk
+    python android/build.py --brand brands/<brand-id>
+    python android/build.py --brand brands/<brand-id> --version-code 2 --out dist/x.apk
 
 环境变量（可选）:
     JAVA_HOME / ANDROID_SDK_ROOT / ANDROID_HOME / VR_KEYSTORE_PASS
@@ -487,7 +487,7 @@ def gen_res(work, brand):
 # ============================================================ 主流程
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--brand', required=True, help='品牌目录，如 brands/tarka')
+    ap.add_argument('--brand', required=True, help='品牌目录，如 brands/<brand-id>')
     ap.add_argument('--version-code', type=int, default=0)
     ap.add_argument('--version-name', default='')
     ap.add_argument('--out', default='')

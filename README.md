@@ -62,14 +62,14 @@ npm run check                     # 语法检查
 
 ### 1. 品牌不写死
 
-页面里没有一处 `Tarka`。名称、描述、图标、主题色全部来自 `GET /m/brand`：
+页面里没有一处实例品牌名。名称、描述、图标、主题色全部来自 `GET /m/brand`：
 
 ```
-system_config.brand_profile = tarka
+system_config.brand_profile = <profile>
         ↓
-static/brand/tarka/brand.json   ← 图标文件名、主题色、i18n key
+static/brand/<profile>/brand.json   ← 图标文件名、主题色、i18n key
         ↓
-i18n/zh-CN.yml: brand.tarka.name = Tarka
+i18n/zh-CN.yml: brand.<profile>.name = <品牌名>
         ↓
 GET /m/brand  →  { name, description, theme_color, icons }
         ↓

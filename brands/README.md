@@ -7,7 +7,7 @@
 brands/
 ├─ README.md              本文件：规范与约束
 ├─ _example/brand.json    骨架（无任何实例指纹，可安全入库）
-└─ tarka/                 实例品牌包（不入库，见「仓库边界」）
+└─ <brand-id>/             实例品牌包（不入库，见「仓库边界」）
    ├─ brand.json
    ├─ icon/
    │  ├─ legacy-1024.png          启动器图标（含背景，会被系统裁形）
@@ -55,7 +55,7 @@ brands/
 ## 构建
 
 ```bash
-python android/build.py --brand brands/tarka
+python android/build.py --brand brands/<brand-id>
 ```
 
 产物落在 `android/dist/`。首次构建需要一个 keystore；同一品牌的后续版本必须复用同一个
