@@ -94,7 +94,10 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true);
         // 语音识别要能自动播放/采集，不要求用户手势
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        // 壳首屏是 https（中转域名），但配对码里的直连地址是局域网
+        // http://192.168.x.x:8081 —— 与 Manifest 的 usesCleartextTraffic=true
+        // 同一设计意图。NEVER_ALLOW 会把配对请求静默拦掉（扫了码也连不上）。
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
@@ -165,8 +168,8 @@ public class MainActivity extends Activity {
                 if (r.isForMainFrame()) {
                     Log.w(TAG, "main frame error: " + e.getErrorCode() + " " + e.getDescription()
                             + " url=" + r.getUrl());
-                    showNotice(getString(R.string.notice_offline_title),
-                            getString(R.string.notice_offline_detail));
+                    // 细节只进 logcat；界面只给「正在连接」，并自动重连。
+                    showConnectingPage();
                 } else {
                     Log.w(TAG, "subresource error: " + e.getErrorCode() + " " + r.getUrl());
                 }
@@ -181,8 +184,8 @@ public class MainActivity extends Activity {
             public void onReceivedHttpError(WebView v, WebResourceRequest r,
                                             WebResourceResponse resp) {
                 if (r.isForMainFrame() && resp != null && resp.getStatusCode() == 404) {
-                    showNotice(getString(R.string.notice_missing_title),
-                            getString(R.string.notice_missing_detail));
+                    Log.w(TAG, "main frame 404: " + r.getUrl());
+                    showMissingPage();
                 }
             }
         });
@@ -310,24 +313,94 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 失败页：说明 + 重试按钮（用 data URL 渲染，不依赖网络）。 */
-    private void showNotice(String title, String detail) {
+    /**
+     * 连接中页：桌面端没起来时的唯一界面。
+     *
+     * 2026-11-25 用户裁决：**不允许**把错误界面暴露给用户，尤其是带
+     * 端口号、「404」、「未部署」这类字的页面 —— 用户看不懂，也做不了什么。
+     *
+     * 桌面端冷启动要 30 秒到数分钟（PG 恢复 + 插件加载），这个窗口里
+     * 打开 App 是常态。所以这里先静默自动重连（4 秒一次，最多 6 次），
+     * 连上了用户直接就进界面、根本不知道刚才失败过；6 次仍不行才换成人话说明
+     * + 重试按钮。整页没有任何错误码、异常原文或技术名词。
+     */
+    private void showConnectingPage() {
+        String html = buildNoticeHtml(
+                getString(R.string.notice_connecting_title),
+                getString(R.string.notice_connecting_detail),
+                getString(R.string.notice_still_offline),
+                getString(R.string.notice_retry),
+                6);
+        web.loadDataWithBaseURL(HOME_URL, html, "text/html", "utf-8", null);
+    }
+
+    /** 页面本身没有发布（404）：等也没用，直接给说明 + 重试。 */
+    private void showMissingPage() {
+        String html = buildNoticeHtml(
+                getString(R.string.notice_missing_title),
+                getString(R.string.notice_missing_detail),
+                null,
+                getString(R.string.notice_retry),
+                0);
+        web.loadDataWithBaseURL(HOME_URL, html, "text/html", "utf-8", null);
+    }
+
+    /**
+     * @param slowDetail 非空时：自动重连若干次仍失败，改用这句更可操作的说明
+     * @param autoTries  自动重连次数，0 = 不自动重连（404 这种等也没用）
+     */
+    private String buildNoticeHtml(String title, String detail, String slowDetail,
+                                   String retryLabel, int autoTries) {
         // 必须声明 color-scheme：本页是深色底，若不声明，WebView 会当成
         // 「浅色页面」做算法暗化，把米白文字反转成暗灰 —— 实测在 Android 12
         // 浅色系统下整页文字几乎不可读。声明 dark 即告诉 WebView 不要反转。
-        String html = "<!doctype html>"
-                + "<meta name=viewport content='width=device-width,initial-scale=1'>"
-                + "<meta name=color-scheme content='dark'>"
-                + "<style>body{font-family:-apple-system,system-ui,sans-serif;margin:0;padding:48px 24px;"
-                + "color:" + THEME_ON + ";background:" + THEME_BG + ";text-align:center}"
-                + "h1{font-size:18px;margin:0 0 12px}p{font-size:14px;line-height:1.6;"
-                + "opacity:.72;margin:0 0 28px}"
-                + "button{font:inherit;font-size:15px;padding:11px 26px;border:0;border-radius:999px;"
-                + "background:" + THEME_PRIMARY + ";color:" + THEME_ON + "}</style>"
-                + "<h1>" + title + "</h1><p>" + detail + "</p>"
-                + "<button onclick=\"location.href='" + HOME_URL + "'\">"
-                + getString(R.string.notice_retry) + "</button>";
-        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+        StringBuilder sb = new StringBuilder();
+        sb.append("<!doctype html>")
+          .append("<meta name=viewport content='width=device-width,initial-scale=1'>")
+          .append("<meta name=color-scheme content='dark'>")
+          .append("<style>body{font-family:-apple-system,system-ui,sans-serif;margin:0;padding:48px 24px;")
+          .append("color:").append(THEME_ON).append(";background:").append(THEME_BG).append(";text-align:center}")
+          .append("h1{font-size:18px;font-weight:600;margin:0 0 12px}")
+          .append("p{font-size:14px;line-height:1.7;opacity:.72;margin:0 0 28px}")
+          .append(".dot{width:26px;height:26px;margin:0 auto 22px;border-radius:50%;")
+          .append("border:2px solid rgba(255,255,255,.18);border-top-color:").append(THEME_PRIMARY)
+          .append(";animation:s .9s linear infinite}")
+          .append("@keyframes s{to{transform:rotate(360deg)}}")
+          .append("button{display:none;font:inherit;font-size:15px;padding:11px 26px;border:0;")
+          .append("border-radius:999px;background:").append(THEME_PRIMARY).append(";color:")
+          .append(THEME_ON).append("}</style>")
+          .append("<div class=dot></div>")
+          .append("<h1 id=t>").append(esc(title)).append("</h1>")
+          .append("<p id=d>").append(esc(detail)).append("</p>")
+          .append("<button id=b onclick=\"location.replace('").append(esc(HOME_URL))
+          .append("')\">").append(esc(retryLabel)).append("</button>");
+
+        if (autoTries > 0) {
+            // 自动重连：连上就整页替换，用户看不到这页；超时才把说明和按钮亮出来
+            sb.append("<script>(function(){var n=0,max=").append(autoTries).append(";")
+              .append("var slow=").append(jsStr(slowDetail == null ? "" : slowDetail)).append(";")
+              .append("function go(){n++;if(n>max){if(slow){document.getElementById('d').textContent=slow;}")
+              .append("document.getElementById('b').style.display='inline-block';return;}")
+              .append("setTimeout(function(){location.replace(").append(jsStr(HOME_URL)).append(");},4000);}")
+              .append("go();})();</script>");
+        } else {
+            sb.append("<script>document.getElementById('b').style.display='inline-block';</script>");
+        }
+        return sb.toString();
+    }
+
+    /** HTML 文本转义：文案来自品牌包，仍按不可信处理。 */
+    private static String esc(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
+    /** JS 单引号字符串字面量：只用于 URL 与短文案。 */
+    private static String jsStr(String s) {
+        if (s == null) return "''";
+        return "'" + s.replace("\\", "\\\\").replace("'", "\\'")
+                .replace("\n", " ").replace("\r", " ") + "'";
     }
 
     @Override

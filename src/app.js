@@ -185,6 +185,11 @@ const el = {
   scan: $('scan'),
   scanVideo: $('scan-video'),
   scanClose: $('scan-close'),
+  status: $('status'),
+  statusTitle: $('status-title'),
+  statusDesc: $('status-desc'),
+  statusRetry: $('status-retry'),
+  statusRepair: $('status-repair'),
 };
 
 /* ---------------- 运行时状态 ---------------- */
@@ -403,13 +408,29 @@ async function loadLocaleDict(locale) {
 }
 
 /**
- * 取文案。缺 key 时退到另一种语言，再退到 key 本身
- * （宁可露出 key，也不要空白——空字符串在界面上完全不可诊断）。
+ * 兜底文案：i18n 字典取不到时（内核还在启动、静态资源 502）也要说人话。
+ * 只放「没有字典也必须显示」的几句：状态页与最底线的错误提示。
+ * 任何情况下都不允许把 key 本身（pair.reason.expired 这种）显示给用户。
+ */
+const BUILTIN_TEXT = {
+  'status.connecting': '正在连接桌面端…',
+  'status.connectingDetail': '电脑上的程序可能还在启动，一般半分钟内就好，请稍等。',
+  'status.waitTitle': '正在等待桌面端',
+  'status.waitDetail': '手机网络正常，但还没连到电脑上的塔卡投研。请确认电脑上的程序已经打开、手机与电脑连在同一个 Wi-Fi。程序打开后这里会自动连上，也可以点下面的按钮立即重试。',
+  'status.retry': '立即重试',
+  'status.repair': '重新配对',
+  'error.generic': '出错了，请稍后重试。',
+  'error.network': '网络中断，请检查连接。',
+};
+
+/**
+ * 取文案。缺 key 时退到另一种语言，再退到内置兜底短文案，
+ * 最后是空字符串 —— 绝不把 key 本身露给用户（不可诊断好过污染界面）。
  *
  * 插值统一 {{name}}；同时兼容旧的 {name}，让老语言包不必一次性改完。
  */
 function t(key, vars) {
-  const raw = runtime.dict[key] ?? runtime.fallbackDict[key] ?? key;
+  const raw = runtime.dict[key] ?? runtime.fallbackDict[key] ?? BUILTIN_TEXT[key] ?? '';
   if (!vars) return raw;
   return String(raw)
     .replace(/\{\{\s*(\w+)\s*\}\}/g, (m, name) =>
@@ -553,6 +574,9 @@ function applyBrand() {
   root.setProperty('--brand-ink', inkFor(brand.theme_color));
   // 只写 --bg-brand：--bg 由 CSS 决定（深色模式下必须是深色，不能被品牌浅色压掉）
   if (brand.background_color) root.setProperty('--bg-brand', brand.background_color);
+  // 压在品牌背景上的文字色按背景亮度定：品牌深底 + 浅色系统时必须给亮字，
+  // 否则配对页/空态/顶栏就是「深底深字」，用户看到的是一片空白。
+  root.setProperty('--on-bg', inkFor(brand.background_color || NEUTRAL_BRAND.background_color));
 
   el.emptyTitle.textContent = t('empty.title');
   renderChips();
@@ -873,15 +897,49 @@ function renderThread() {
 
 /* ============================================================
  * 错误提示
+ *
+ * 红线（2026-11-25 用户裁决）：界面上永不出现技术细节 ——
+ * 没有 HTTP 状态码、没有 [snake_case] 代号、没有英文异常原文、
+ * 没有端口号和文件名。这些只进控制台（开发者/远程排查用）。
  * ============================================================ */
 
+/**
+ * 把任意来源的字符串收敛成「能给人看」的一句话。
+ *
+ * 判据：中文界面里，一句面向用户的话必然含中文。凡是纯 ASCII 的
+ * （Failed to fetch / HTTP 502 / signature verification failed /
+ * [timeout] / net::ERR_CONNECTION_REFUSED …）一律换成通用人话。
+ * 这条规则故意粗暴：宁可退化成「请稍后重试」，也不要把内部实现
+ * 摊到用户面前让人猜。
+ */
+/**
+ * HTTP 状态 → 人话。服务端返回的 detail 一律不用：那里可能是英文异常、
+ * 堆栈首行或插件内部代号，摊到界面上就是「令人费解」的来源。
+ */
+function httpErrorText(status) {
+  if (status === 401) return t('error.auth');
+  if (status === 403) return t('error.scope');
+  if (status === 429) return t('error.busy');
+  if (status >= 500) return t('error.server');
+  return t('error.generic');
+}
+
+function humanize(text, fallbackKey) {
+  const s = String(text == null ? '' : text).trim();
+  if (s && /[\u4e00-\u9fa5]/.test(s) && !/HTTP\s*\d{3}/i.test(s)) return s;
+  return t(fallbackKey || 'error.generic');
+}
+
 function showError(text) {
-  el.errorText.textContent = text;
+  // el 可能缺失（旧版 HTML 配新版 JS 的缓存错位）：这种情况下宁可静默，
+  // 也不能因为一个 null 让整个启动流程崩在这里。
+  if (!el.errorBar || !el.errorText) return;
+  el.errorText.textContent = humanize(text, 'error.generic');
   el.errorBar.classList.remove('hidden');
 }
 
 function hideError() {
-  el.errorBar.classList.add('hidden');
+  if (el.errorBar) el.errorBar.classList.add('hidden');
 }
 
 /* ============================================================
@@ -972,12 +1030,10 @@ async function submit() {
       return;
     }
     if (!res.ok || !res.body) {
-      let detail = '';
-      try {
-        const data = await res.json();
-        detail = data && (data.error || data.message) || '';
-      } catch (_) {}
-      throw new Error(detail || `HTTP ${res.status}`);
+      // 不读服务端 detail：可能含英文异常/内部代号，见 httpErrorText 注释
+      const e = new Error('http');
+      e.friendly = httpErrorText(res.status);
+      throw e;
     }
 
     const reader = res.body.getReader();
@@ -1008,8 +1064,12 @@ async function submit() {
       // 用户主动停止：内容保留，不当成错误
     } else if (!navigator.onLine) {
       showError(t('error.network'));
+    } else if (err && err.friendly) {
+      showError(err.friendly);
     } else {
-      showError((err && err.message) || t('error.generic'));
+      // 兜底一律通用文案：网络异常原文（Failed to fetch 之类）没有行动价值
+      console.warn('[chat] stream failed', err && (err.message || err));
+      showError(t('error.generic'));
     }
   } finally {
     if (target.rafId) { cancelAnimationFrame(target.rafId); target.rafId = 0; }
@@ -1073,7 +1133,12 @@ function handleFrame(frame, target) {
       return 'cancelled';
     }
     if (parsed.type === 'error') {
-      showError(String(parsed.message || t('error.generic')));
+      // 后端可能把插件异常原文塞进 message：只放行含中文的（我们自己写的），
+      // 其余收敛成通用句，细节进控制台。
+      if (!/[\u4e00-\u9fa5]/.test(String(parsed.message || ''))) {
+        console.warn('[chat] server error frame', parsed.message);
+      }
+      showError(humanize(parsed.message, 'error.generic'));
       continue;
     }
     // {"role":"assistant"} 之类的标记帧：忽略
@@ -2318,8 +2383,9 @@ function showPair(reason) {
   if (!el.pair) return;
   el.pair.classList.remove('hidden');
   if (el.pairNote) {
-    el.pairNote.textContent = reason ? t(`pair.reason.${reason}`) : '';
-    el.pairNote.classList.toggle('hidden', !reason);
+    const note = reason ? t(`pair.reason.${reason}`) : '';
+    el.pairNote.textContent = note;
+    el.pairNote.classList.toggle('hidden', !note);
   }
   // 2026-11-25：配对码手输路径已清出前端（用户裁决），扫码是唯一入口。
   // 旧版深链 /m/#pair=123456 一并移除——提交按钮已不存在，留着只会让
@@ -2359,6 +2425,12 @@ function isTerminalAuthError(code) {
   if (!s) return false;
   if (s === 'instance_mismatch' || s === 'no-keypair' || s === 'no_binding') return true;
   if (s.includes('HTTP 401') || s.includes('HTTP 403')) return true;
+  // 2026-11-25：签名验不过是**确定性**失败，不是网络抖动。
+  // 说明本机私钥已与服务端登记的 pubkey 对不上（WebView 清了 IndexedDB、
+  // 换过浏览器、或早期版本每次启动都生成新密钥）。此前这条落进「非终态」，
+  // 结果是既不清绑定也不提示，用户被留在一个所有请求都 401 的界面里 ——
+  // 表现为「进不去、不返回」。必须判终态，明确引导重新配对。
+  if (/signature verification failed|unknown binding|binding.*not ?found/i.test(s)) return true;
   return /not active|re-?pair/i.test(s);
 }
 
@@ -2399,8 +2471,15 @@ function setupPurchaseEntry() {
 }
 
 function pairErrorText(code) {
+  // 内部代号只留控制台：用户界面里出现 [signature verification failed]
+  // 或 [timeout] 这种东西，等于让人对着一串看不懂的字反复重试。
+  console.debug('[pair] failed:', code);
   if (code === 'instance_mismatch') return t('pair.mismatch');
   if (code === 'instance_offline') return t('pair.relayOffline');
+  // 网络层：这两个是「点了没反应」的真身，必须说人话，不能落进「码过期」的兜底
+  if (code === 'timeout') return t('pair.timeout');
+  if (code === 'network') return t('pair.network');
+  if (code === 'storage_failed') return t('pair.storage');
   if (code === 'mobile_requires_paid') {
     setupPurchaseEntry();
     return t('pair.requiresPaid');
@@ -2408,8 +2487,8 @@ function pairErrorText(code) {
   if (code === 'no_ed25519' || code === 'no-keypair') return t('pair.unsupported');
   // 2026-11-25 教训：claim 成功后 handshake 失败（签名/nonce 等）也落到这句文案，
   // 用户被误导成「码过期」反复重试 —— 实际绑定已建立，重开 App 即进界面。
-  // 兜底必须带上服务端原始错误，别再吞成一句「码过期」。
-  return `${t('pair.failed')} [${code}]`;
+  // 但把服务端原文拼上去同样不可取（英文异常/代号），所以只给含可执行动作的兜底。
+  return t('pair.failed');
 }
 
 async function setupPairing() {
@@ -2422,8 +2501,34 @@ async function setupPairing() {
   if (el.pairName && !el.pairName.value) el.pairName.value = defaultDeviceName();
 }
 
+/**
+ * 配对按钮的忙碌态。
+ *
+ * 2026-11-25 反复被投诉「点连接桌面端没反应」，查下来两个原因叠加：
+ *   1) 请求无超时（已在 binding.js postJSON 修掉），内核卡住时永远不返回；
+ *   2) 即使在做，按钮也只是变灰、文案还是「连接桌面端」，用户判断不出是在跑。
+ * 所以这里必须让按钮自己在说话：连接中… → 失败恢复原文案 + 明确错误。
+ */
+function setPairBusy(busy) {
+  if (!el.pairSubmit) return;
+  el.pairSubmit.disabled = !!busy;
+  if (busy) {
+    if (!el.pairSubmit.dataset.idleText) {
+      el.pairSubmit.dataset.idleText = el.pairSubmit.textContent || '';
+    }
+    el.pairSubmit.textContent = t('pair.connecting');
+  } else if (el.pairSubmit.dataset.idleText) {
+    el.pairSubmit.textContent = t('pair.action');
+  }
+}
+
+// 同一时刻只允许一个配对流程在跑：配对码一次性，双击会因为第二次必然 400
+// 而把「第一次其实成功了」的结果覆盖成失败。
+let pairInFlight = false;
+
 async function submitPair(event) {
   if (event) event.preventDefault();
+  if (pairInFlight) return;
   const code = (el.pairCode && el.pairCode.value || '').trim();
   if (!/^\d{6}$/.test(code)) { showPairError(t('pair.badCode')); return; }
   // 配对是一次性动作：此刻的基址来自用户手填的地址，而不是「上次用过的」——
@@ -2438,7 +2543,8 @@ async function submitPair(event) {
   const rawBase = String(typed || '').trim().replace(/\/+$/, '');
   const viaRelay = /\/relay\/i\/[^/]+$/i.test(rawBase);
   const at = (p) => `${viaRelay ? rawBase : base}${p}`;
-  if (el.pairSubmit) el.pairSubmit.disabled = true;
+  pairInFlight = true;
+  setPairBusy(true);
 
   try {
     const out = await pairWithCode({
@@ -2450,7 +2556,6 @@ async function submitPair(event) {
     });
     if (!out.ok) {
       showPairError(pairErrorText(out.error));
-      if (el.pairSubmit) el.pairSubmit.disabled = false;
       return;
     }
     const hs = await handshake(out.binding, {
@@ -2458,16 +2563,26 @@ async function submitPair(event) {
       verify: at(API.authVerify),
     });
     if (!hs.ok) {
+      // 配对已经成功、只是握手没过：绑定在库里是有效的，必须说清楚，
+      // 否则用户会以为白配了又去重新生成码，反复消耗。
       showPairError(pairErrorText(hs.error));
-      if (el.pairSubmit) el.pairSubmit.disabled = false;
       return;
     }
     runtime.binding = hs.binding;
-    // 重载让历史切到本 instance 的桶，也顺便刷新 SW 预热，状态最干净
-    location.reload();
-  } catch (_) {
-    showPairError(t('pair.failed'));
-    if (el.pairSubmit) el.pairSubmit.disabled = false;
+    // 2026-11-25：这里不再 location.reload()。
+    // reload 会立刻重跑 boot() → 再握手一次；只要这一步有任何闪失
+    // （密钥读不出 / 网络抖动 / 内核正在重启），boot() 就 clearBinding()
+    // 把用户踢回配对页。用户看到的就是「明明连上了，一重开又没了」。
+    // 配对与握手都已经成功、绑定也已落盘，直接把界面切过去。
+    runtime.history = loadHistory();
+    renderThread();
+    enterApp();
+    return;
+  } catch (err) {
+    showPairError(pairErrorText((err && err.message) || 'failed'));
+  } finally {
+    pairInFlight = false;
+    setPairBusy(false);
   }
 }
 
@@ -3202,7 +3317,21 @@ function autoGrow() {
   node.style.height = `${Math.min(node.scrollHeight, window.innerHeight * 0.34)}px`;
 }
 
+// 启动重试会二次进入 bindUI：重复绑监听会让一次点击触发多次请求，这里钉死只绑一遍。
+let uiBound = false;
+
 function bindUI() {
+  if (uiBound) return;
+  uiBound = true;
+  if (el.statusRetry) el.statusRetry.addEventListener('click', () => { start(); });
+  if (el.statusRepair) el.statusRepair.addEventListener('click', () => {
+    clearBootTimer();
+    clearBinding();
+    runtime.binding = null;
+    hideStatus();
+    setupPairing().then(() => showPair('expired'));
+  });
+
   // ---- 5 Tab ----
   if (el.tabbar) {
     el.tabbar.addEventListener('click', (e) => {
@@ -3476,9 +3605,85 @@ async function boot() {
   showPair('');
 }
 
-boot().catch((err) => {
-  // 启动阶段失败也要让人看见，不能停在转圈
-  el.boot.classList.add('hidden');
-  el.app.classList.remove('hidden');
-  showError((err && err.message) || 'boot failed');
+/* ============================================================
+ * 连接状态页（启动失败的唯一出口）
+ *
+ * 桌面端冷启动实测 30 秒到数分钟（PG 崩溃恢复、插件加载），这段时间
+ * 8084/8443 根本不在线。以前的做法是把异常原文糊在空白界面上 ——
+ * 用户看到的是「Failed to fetch」「HTTP 502」这类没法行动的东西。
+ *
+ * 现在的做法：这里是等待页，不是错误页。
+ *   1. 前两次失败静默快速重试（1.5s / 3s），大多数情况用户只会看到转场；
+ *   2. 之后进入「正在等待桌面端」态，给出人话说明 + 两个可点出口；
+ *   3. 后台每 8 秒继续自动重试，永不放弃 —— 桌面端起来后自己就进去了。
+ * 界面上不出现错误码、端口号、英文异常。
+ * ============================================================ */
+
+const BOOT_RETRY = { attempt: 0, timer: 0 };
+const BOOT_RETRY_DELAYS = [1500, 3000, 5000];
+
+function clearBootTimer() {
+  if (BOOT_RETRY.timer) { clearTimeout(BOOT_RETRY.timer); BOOT_RETRY.timer = 0; }
+}
+
+function hideEverythingForStatus() {
+  if (el.boot) el.boot.classList.add('hidden');
+  if (el.app) el.app.classList.add('hidden');
+  if (el.gate) el.gate.classList.add('hidden');
+  if (el.pair) el.pair.classList.add('hidden');
+}
+
+/** state: 'connecting'（还早，别打扰用户）| 'waiting'（需要用户看一眼） */
+function showStatus(state) {
+  if (!el.status) return;
+  hideError();
+  hideEverythingForStatus();
+  el.status.classList.remove('hidden');
+  const waiting = state === 'waiting';
+  if (el.statusTitle) el.statusTitle.textContent = t(waiting ? 'status.waitTitle' : 'status.connecting');
+  if (el.statusDesc) el.statusDesc.textContent = t(waiting ? 'status.waitDetail' : 'status.connectingDetail');
+  if (el.statusRetry) el.statusRetry.classList.toggle('hidden', !waiting);
+  if (el.statusRepair) el.statusRepair.classList.toggle('hidden', !waiting);
+}
+
+function hideStatus() {
+  if (el.status) el.status.classList.add('hidden');
+}
+
+let bootPromise = null;
+
+/** 可重入的启动入口：失败不抛给页面，转成状态页 + 定时重试。 */
+function start() {
+  if (bootPromise) return bootPromise;
+  clearBootTimer();
+  bootPromise = (async () => {
+    try {
+      await boot();
+      BOOT_RETRY.attempt = 0;
+      hideStatus();
+    } catch (err) {
+      // 细节只进控制台（DevTools / adb logcat 可查），绝不进界面
+      console.warn('[boot] retry', BOOT_RETRY.attempt + 1, err && (err.message || err));
+      BOOT_RETRY.attempt += 1;
+      showStatus(BOOT_RETRY.attempt >= 2 ? 'waiting' : 'connecting');
+      const delay = BOOT_RETRY_DELAYS[BOOT_RETRY.attempt - 1] || 8000;
+      clearBootTimer();
+      BOOT_RETRY.timer = setTimeout(() => { hideStatus(); start(); }, delay);
+    } finally {
+      bootPromise = null;
+    }
+  })();
+  return bootPromise;
+}
+
+// 全局异常同样只进控制台：页面已经能用的前提下，不该因为一个异步异常
+// 弹出一句没人看得懂的话。
+window.addEventListener('unhandledrejection', (e) => {
+  console.warn('[app] unhandled rejection', e && e.reason);
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
 });
+window.addEventListener('error', (e) => {
+  console.warn('[app] error', e && e.message);
+});
+
+start();

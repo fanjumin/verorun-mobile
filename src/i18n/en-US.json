@@ -76,6 +76,10 @@
   "pair.hint": "The easiest path is the QR code: desktop sidebar → Mobile pairing → tap Scan here and point the camera at the code. Code and address fill in automatically. Pair once; afterwards it always reaches this same desktop, at home or away.",
   "pair.badAddr": "That address looks wrong. Use IP:port or a full URL.",
   "pair.badCode": "Enter the 6-digit code.",
+  "pair.connecting": "Connecting…",
+  "pair.timeout": "The desktop did not respond. It may still be starting up — wait half a minute, then generate a fresh pairing code on the desktop and try again (each code works once).",
+  "pair.network": "Cannot reach the desktop. Check that the phone and the desktop are on the same Wi-Fi and that the desktop app is running. If you switched networks, pair again.",
+  "pair.storage": "This browser does not allow saving the pairing. Turn off private mode or use another browser and try again.",
   "pair.failed": "Pairing failed. The code may have expired — generate a new one on the desktop.",
   "pair.relayOffline": "Cannot reach the desktop through the relay. The desktop relay client may not be running. Confirm it is connected, then retry.",
   "pair.mismatch": "That is not the desktop this phone was paired with, so the connection was dropped. Pair again.",
@@ -173,5 +177,14 @@
   "me.bound": "Paired with desktop {{id}}",
   "me.foot": "Chat history lives only on this phone; data comes from your own desktop.",
   "me.themeChanged": "Theme updated",
-  "me.langChanged": "Language updated"
+  "me.langChanged": "Language updated",
+  "status.connecting": "Connecting to your desktop…",
+  "status.connectingDetail": "The desktop app may still be starting up. This usually takes under a minute.",
+  "status.waitTitle": "Waiting for your desktop",
+  "status.waitDetail": "Your phone's network is fine, but the desktop app is not reachable yet. Make sure the desktop app is open and both devices are on the same Wi-Fi. This page connects automatically once the desktop is ready — or tap retry below.",
+  "status.retry": "Retry now",
+  "status.repair": "Pair again",
+  "error.busy": "The desktop is busy. Please try again shortly.",
+  "error.server": "The desktop is not ready yet. Please try again in a moment.",
+  "error.auth": "Your session has expired. Sign in on the desktop and try again."
 }

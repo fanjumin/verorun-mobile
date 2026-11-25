@@ -27,6 +27,10 @@
   --text: #14181d;
   --text-2: #5b6672;
   --muted: #8b96a3;
+  /* 直接压在品牌背景上的文字色（gate / 顶栏 / 空态）。
+     品牌背景可能是深色而系统是浅色模式，此时 --text 会变成深灰 →
+     深底深字，整屏看起来「什么都没有」。这个变量由 app.js 按背景亮度覆盖。 */
+  --on-bg: var(--text);
   --border: #e3e7eb;
   --danger: #c02b2b;
 
@@ -183,10 +187,11 @@ body {
   font-size: 19px;
   font-weight: 650;
   margin: 0;
+  color: var(--on-bg);
 }
 .gate-desc {
   font-size: 14px;
-  color: var(--text-2);
+  color: color-mix(in srgb, var(--on-bg) 74%, transparent);
   margin: 0;
   max-width: 30em;
 }
@@ -293,13 +298,14 @@ body {
 .pair-note {
   margin: 0;
   font-size: 13px;
-  color: var(--danger);
+  /* 压在品牌底色上：纯 --danger 在深底上偏暗，按 on-bg 提亮 */
+  color: color-mix(in srgb, var(--danger) 55%, var(--on-bg));
   max-width: 30em;
 }
 .pair-hint {
   margin: 2px 0 0;
   font-size: 12px;
-  color: var(--text-2);
+  color: color-mix(in srgb, var(--on-bg) 62%, transparent);
   max-width: 30em;
   line-height: 1.55;
 }
@@ -363,6 +369,7 @@ body {
 .brand-name {
   font-size: 15px;
   font-weight: 650;
+  color: var(--on-bg);
   line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
@@ -458,6 +465,7 @@ body {
   font-size: 20px;
   font-weight: 650;
   margin-bottom: 6px;
+  color: var(--on-bg);
 }
 .empty-hint {
   font-size: 13.5px;

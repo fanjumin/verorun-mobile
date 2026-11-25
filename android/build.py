@@ -471,15 +471,55 @@ def gen_res(work, brand):
         '<!-- 由 build.py 依据品牌包生成，勿手改 -->\n<resources>\n'
         f'    <string name="app_name">{esc(brand["app_name"])}</string>\n'
         f'    <string name="notice_offline_title">'
-        f'{esc(notice.get("offline_title", "无法连接"))}</string>\n'
+        f'{esc(notice.get("offline_title", "连不上电脑上的桌面端"))}</string>\n'
         f'    <string name="notice_offline_detail">'
-        f'{esc(notice.get("offline_detail", "请检查网络后重试。"))}</string>\n'
+        f'{esc(notice.get("offline_detail", "请确认电脑上的程序已经打开，手机与电脑连在同一个 Wi-Fi。"))}</string>\n'
+        f'    <string name="notice_connecting_title">'
+        f'{esc(notice.get("connecting_title", "正在连接电脑上的桌面端…"))}</string>\n'
+        f'    <string name="notice_connecting_detail">'
+        f'{esc(notice.get("connecting_detail", "桌面端可能还在启动，一般半分钟内就好，请稍等。"))}</string>\n'
+        f'    <string name="notice_still_offline">'
+        f'{esc(notice.get("still_offline", "还没连上。请确认电脑上的程序已经打开、手机与电脑连在同一个 Wi-Fi，然后点下面的按钮重试。"))}</string>\n'
         f'    <string name="notice_missing_title">'
-        f'{esc(notice.get("missing_title", "页面未部署"))}</string>\n'
+        f'{esc(notice.get("missing_title", "移动端还没准备好"))}</string>\n'
         f'    <string name="notice_missing_detail">'
-        f'{esc(notice.get("missing_detail", "服务器未返回移动端页面。"))}</string>\n'
+        f'{esc(notice.get("missing_detail", "这台电脑上的移动端页面还没就绪。请在电脑上重新打开一次桌面端，然后再试。"))}</string>\n'
         f'    <string name="notice_retry">{esc(notice.get("retry", "重试"))}</string>\n'
         '</resources>\n'))
+
+    # ---- 网络安全配置（Android 7+ 默认不信任用户安装的 CA）----
+    # 局域网测试链路（核心仓 tools/lan_gateway.py 的自签 CA）是「用户证书」，
+    # 不加 trust-anchor，壳里的 https://192.168.x.x:8443 依然报不受信任 ——
+    # crypto.subtle / 摄像头依旧拿不到（非安全上下文），扫码配对必挂。
+    #
+    # 两种注入方式（2026-11-25 用户裁决：不许让用户手动装证书）：
+    #   pinned_ca：品牌目录下的 CA 公钥证书直接打进 res/raw/ —— 手机零操作。
+    #     只打公钥（.crt），CA 私钥永不出桌面端；拿到 APK 也伪造不了证书。
+    #   trust_user_ca：信任用户手动安装的 CA（老路径，保留兼容）。
+    # 生产壳只连服务器真实 https（系统 CA 即可），两者都无需配置。
+    trust_user = bool(brand.get('trust_user_ca', True))
+    anchors = '            <certificates src="system" />\n'
+    if brand.get('pinned_ca'):
+        ca_rel = str(brand['pinned_ca'])
+        ca_src = ca_rel if os.path.isabs(ca_rel) else asset(brand, ca_rel)
+        if not os.path.isfile(ca_src):
+            die(f'pinned_ca 证书不存在：{ca_src}')
+        # raw 资源名只能小写字母/数字/下划线
+        put('raw/lan_gateway_ca.crt',
+            open(ca_src, 'rb').read())
+        anchors += '            <certificates src="@raw/lan_gateway_ca" />\n'
+    elif trust_user:
+        anchors += '            <certificates src="user" />\n'
+    put('xml/network_security_config.xml', (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<!-- 由 build.py 依据品牌包生成（pinned_ca=%s, trust_user_ca=%s），勿手改 -->\n'
+        '<network-security-config>\n'
+        '    <base-config cleartextTrafficPermitted="true">\n'
+        '        <trust-anchors>\n'
+        f'{anchors}'
+        '        </trust-anchors>\n'
+        '    </base-config>\n'
+        '</network-security-config>\n' % (bool(brand.get('pinned_ca')), trust_user)))
 
     return lw, lh, legacy
 

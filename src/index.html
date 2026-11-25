@@ -52,6 +52,25 @@
     <div class="boot-dot"></div>
   </div>
 
+  <!--
+    连接状态页：启动链路（取品牌 / 读绑定 / 握手）任何一步失败都落到这里。
+    红线（2026-11-25 用户裁决）：不向用户展示错误码、HTTP 状态、英文异常原文。
+    这里只说三件事——在做什么、为什么慢、现在该点哪里；能自动重试就自动重试。
+  -->
+  <section class="gate hidden" id="status">
+    <div class="gate-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+           stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="12" rx="2"></rect>
+        <path d="M8 20h8M12 16v4"></path>
+      </svg>
+    </div>
+    <h1 class="gate-title" id="status-title"></h1>
+    <p class="gate-desc" id="status-desc"></p>
+    <button class="gate-btn hidden" id="status-retry" type="button" data-i18n="status.retry"></button>
+    <button class="gate-btn ghost hidden" id="status-repair" type="button" data-i18n="status.repair"></button>
+  </section>
+
   <!-- 未登录：不静默失败，给出可点的入口（登录页支持 ?redirect= 回跳） -->
   <section class="gate hidden" id="gate">
     <div class="gate-icon" aria-hidden="true">
@@ -78,19 +97,22 @@
     </div>
     <h1 class="gate-title" data-i18n="pair.title"></h1>
     <p class="gate-desc" data-i18n="pair.desc"></p>
+    <!-- 2026-11-25 二次裁决：局域网 http 不是安全上下文，摄像头（getUserMedia）
+         永远打不开，扫码只在 https 网关可用 —— 配对码手输恢复为主路径。
+         「在家连不上 8443」也要能配对：填桌面端给的 6 位码 + 地址即可。 -->
     <form class="pair-form" id="pair-form" autocomplete="off">
       <input class="pair-input" id="pair-code" inputmode="numeric" pattern="[0-9]*"
              maxlength="6" autocomplete="one-time-code"
              data-i18n-placeholder="pair.codePlaceholder">
       <input class="pair-input" id="pair-name" maxlength="32"
              data-i18n-placeholder="pair.namePlaceholder">
-      <!-- 桌面端地址：在家填局域网地址，在外则留空走中继（或填中转域名） -->
+      <!-- 桌面端地址：在家填桌面端给的局域网地址，在外则留空走中继 -->
       <input class="pair-input" id="pair-addr" inputmode="url" maxlength="120"
              autocomplete="off" spellcheck="false"
              data-i18n-placeholder="pair.addrPlaceholder">
       <button class="gate-btn" id="pair-submit" type="submit" data-i18n="pair.action"></button>
-      <!-- 扫码为主路径：桌面端二维码里已经带了码和可达地址，扫完直接连，
-           用户不需要知道「IP」「端口」是什么。手输保留为降级路径。 -->
+      <!-- 扫码是 https 网关下的快捷路径：桌面端二维码里已带码和可达地址，扫完自动连。
+           http 直连时摄像头不可用（规范禁用），点了会给出明确提示而不是静默失败。 -->
       <button class="gate-btn ghost" id="pair-scan" type="button" data-i18n="pair.scan"></button>
     </form>
     <p class="pair-note hidden" id="pair-note" role="alert"></p>
@@ -483,6 +505,10 @@
     <div class="preview-body" id="preview-body"></div>
   </div>
 
+  <!-- tweetnacl：Ed25519 降级引擎。http 局域网没有 secure context，
+       crypto.subtle 整个不可用 —— 配对码路径靠这份纯 JS 实现（全局 nacl）。
+       32KB 同步注入，换来的配对码在 http 下照样能签。 -->
+  <script src="/m/vendor/tweetnacl.min.js"></script>
   <script type="module" src="/m/app.js"></script>
 </body>
 </html>
