@@ -252,7 +252,7 @@ function apiFetch(path, options) {
 }
 
 /* ============================================================
- * 连接：直连 → 中继 → 断连
+ * 基址选择：中继 → 直连 → 离线（W8，2026-11-25 裁决 Q2=A）
  *
  * 一台手机记两个地址：`home`（家里/局域网的直连源）与 `relay`（中转域名）。
  * 每次启动按顺序探一次，选第一个「真是那台机器」的；都不通进 offline 态——
@@ -260,9 +260,11 @@ function apiFetch(path, options) {
  *
  * 状态的唯一出口是 runtime.conn（五态机，见 conn.js）：
  * 界面、发送按钮、横幅、诊断卡全部订阅它，不各自维护 boolean。
+ * ★ 探测与优先级（中继优先、直连兜底）统一实现在 conn.js 的
+ *   probeBase / resolveRoute（Q2=A 裁决语义，勿在别处另起一套探测）。
  * ============================================================ */
 
-/** 走通的那条路记下来，下次先试它；直连地址单独留一份，回家时会自动切回来。 */
+/** 走通的基址记下来（地址缓存）；直连地址单独留一份，回家时兜底还在。 */
 function persistRoute(binding, route) {
   const next = Object.assign({}, binding, { base: route.base, via: route.via });
   if (route.via === 'direct') {
@@ -2319,9 +2321,10 @@ function showPair(reason) {
     el.pairNote.textContent = reason ? t(`pair.reason.${reason}`) : '';
     el.pairNote.classList.toggle('hidden', !reason);
   }
-  // 配对地址形如 /m/#pair=123456：扫出来直接填好，用户只按一次确认
-  const m = /(?:^|[#&])pair=(\d{6})/.exec(location.hash || '');
-  if (m && el.pairCode && !el.pairCode.value) el.pairCode.value = m[1];
+  // 2026-11-25：配对码手输路径已清出前端（用户裁决），扫码是唯一入口。
+  // 旧版深链 /m/#pair=123456 一并移除——提交按钮已不存在，留着只会让
+  // 旧链接死在一个没有任何可操作元素的页面上。
+  // 配对码为主路径（2026-11-25 二次裁决）：直接聚焦码输入框
   if (el.pairCode) setTimeout(() => el.pairCode.focus(), 60);
 }
 
@@ -2403,7 +2406,10 @@ function pairErrorText(code) {
     return t('pair.requiresPaid');
   }
   if (code === 'no_ed25519' || code === 'no-keypair') return t('pair.unsupported');
-  return t('pair.failed');
+  // 2026-11-25 教训：claim 成功后 handshake 失败（签名/nonce 等）也落到这句文案，
+  // 用户被误导成「码过期」反复重试 —— 实际绑定已建立，重开 App 即进界面。
+  // 兜底必须带上服务端原始错误，别再吞成一句「码过期」。
+  return `${t('pair.failed')} [${code}]`;
 }
 
 async function setupPairing() {
@@ -2475,7 +2481,8 @@ async function submitPair(event) {
  * 而桌面端在局域网里只有 http。所以扫码的正确语义是**在已打开的页面里读出参数**，
  * 而不是让浏览器跳到一个连不上的地址。
  *
- * 兼容旧格式：`...#pair=123456` 仍然可用（只填码，地址留空=当前源）。
+ * 兼容旧格式：`...#pair=123456` 的旧二维码扫出来仍按「当前源」配对
+ * （手输表单已移除，此兼容只服务旧版桌面端生成的码）。
  * ============================================================ */
 
 const SCAN = { detector: null, stream: null, timer: 0, running: false, busy: false,

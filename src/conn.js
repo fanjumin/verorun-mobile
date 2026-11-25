@@ -66,7 +66,10 @@ export async function probeBase(base, instanceId, timeout = 1200) {
 }
 
 /**
- * 按「直连 → 中继」顺序探，返回第一条走通的路。
+ * 按「中继 → 直连」顺序探，返回第一条走通的路。
+ * W8 路由策略（2026-11-25 裁决 Q2=A「有中继走中继，无则 LAN 直连」）：
+ * 记了 relay 基址就先走中继，LAN 直连作 fail-over 兜底——中继服务器故障时
+ * 同 WiFi 用户自动回落直连，不丢连接；只有没记 relay 基址的手机才以直连为首选。
  * @returns {Promise<{ok:boolean, base:string, via:'direct'|'relay'|'', latency:number, degraded:boolean}>}
  */
 export async function resolveRoute(binding, opts = {}) {
@@ -76,16 +79,18 @@ export async function resolveRoute(binding, opts = {}) {
   const home = (binding && (binding.home || binding.base)) || '';
   const relay = (binding && binding.relay) || '';
 
+  // Q2=A：中继优先，直连兜底（顺序即裁决语义，勿对调）。
   const candidates = [];
+  if (relay && relay !== home) candidates.push({ base: relay, via: 'relay' });
   if (home) {
     candidates.push({ base: home, via: 'direct' });
   } else {
     // 同源安装：PWA 由桌面端自己托管（admin/static/mobile/ 或 /m/），
     // 绑定里没有单独记地址。此时 base = '' 就是「本站」，必须探一次，
     // 否则候选为空 → 永远判定不可达，界面会一边显示数据一边说连不上。
+    // 注意：此分支下没有 relay 可言（同源即本站），直连是唯一候选。
     candidates.push({ base: '', via: 'direct' });
   }
-  if (relay && relay !== home) candidates.push({ base: relay, via: 'relay' });
 
   let lastLatency = 0;
   for (const c of candidates) {
