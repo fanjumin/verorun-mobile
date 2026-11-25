@@ -23,6 +23,32 @@ const SHELL = [
   '/m/i18n/en-US.json',
 ];
 
+/* ============================================================
+ * 断网兜底页
+ *
+ * 这里只服务「缓存里连壳都没有」的极端情况（首次安装就断网）。
+ * 原则同样是不出现技术字眼：只说在做什么、该怎么办，并自己重试。
+ * ============================================================ */
+function offlineResponse() {
+  const html = `<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;
+       font-family:-apple-system,system-ui,sans-serif;background:#0e1116;color:#e9edf2;
+       text-align:center;padding:32px}
+  h1{font-size:18px;margin:0 0 12px}
+  p{font-size:14px;line-height:1.7;opacity:.72;margin:0 0 26px;max-width:26em}
+  button{font:inherit;font-size:15px;padding:11px 26px;border:0;border-radius:999px;
+         background:#2f6feb;color:#fff}
+</style>
+<h1>正在连接电脑上的桌面端…</h1>
+<p>手机暂时没有连上桌面端。请确认电脑上的程序已经打开、手机与电脑连在同一个 Wi-Fi。这里会自动重试。</p>
+<button onclick="location.reload()">立即重试</button>
+<script>setTimeout(function(){location.reload();},5000);</script>`;
+  return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
@@ -82,7 +108,9 @@ self.addEventListener('fetch', (event) => {
         return fresh;
       } catch (_) {
         const cached = await caches.match('/m/');
-        return cached || new Response('', { status: 503, statusText: 'offline' });
+        // 没有缓存也不能回一个空白 503：用户看到的会是一张纯白页，
+        // 比任何错误都难理解。给一张会说人话、能自愈的页面。
+        return cached || offlineResponse();
       }
     })());
     return;
