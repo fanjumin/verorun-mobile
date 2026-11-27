@@ -29,15 +29,19 @@ VeroRun 移动端（PWA）前端仓。手机浏览器打开 `https://<核心仓�
 ```
 src/
   index.html          结构。所有可见文案留空，由 JS 注入
-  app.css             样式。只消费 CSS 变量，不写死品牌色
+  app.css             样式。明暗两套令牌，只消费 CSS 变量，不写死品牌色
   app.js              逻辑。品牌拉取 / i18n / SSE 流式 / 本地会话
-  sw.js               Service Worker。只缓存 /m/ 下的壳
+  theme.js            明暗主题：跟随系统 / 浅色 / 深色，首帧不闪
+  conn.js             连接五态（connecting/direct/relay/degraded/offline）
+  overview.js         首屏聚合 /m/api/overview：TTL 缓存 + 离线快照
+  sw.js               Service Worker。只缓存 /m/ 下的静态壳，接口不缓存
   i18n/
     zh-CN.json        中文文案
-    en.json           英文文案
+    en-US.json        英文文案（键必须与 zh-CN 一一对应）
 scripts/
   sync.mjs            同步到核心仓 admin/static/mobile/
   preview.mjs         本地预览（零依赖，带假 SSE 回放）
+  check-i18n.mjs      i18n 门禁：键对称 / 占位符 / 术语 / 引用完整
 ```
 
 没有 `node_modules`，没有构建步骤——`src/` 就是产物。少一层工具链，少一类「本地能跑线上白屏」。
@@ -51,7 +55,13 @@ node scripts/preview.mjs          # http://127.0.0.1:8788/m/  看界面，无需
 node scripts/sync.mjs             # 同步进 ../VeroRun/admin/static/mobile/
 node scripts/sync.mjs --target D:/Sites/VeroRun
 npm run check                     # 语法检查
+npm run check:i18n                # i18n 门禁（提交前必过）
+npm test                          # check + check:i18n
 ```
+
+预览参数：`--port 9000`、`--profile <brand>`、`--no-bff`（模拟桌面端版本较旧，
+`/m/api/overview` 回 404）、`--require-bind`（登录探针 401，用来验配对页）。
+`VERORUN_CORE=<核心仓路径>` 指定要读哪一份品牌配置。
 
 预览服务器会用核心仓里**真实的** `static/brand/<profile>/brand.json` 与 `i18n/*.yml`，
 所以换品牌后能立刻看到效果；对话部分是假的 SSE 回放，只为验收流式渲染与排版。
@@ -86,6 +96,13 @@ app.js 注入 document.title / meta / CSS 变量
 
 `src/i18n/*.json` 里没有一句文案出现在 `.js` 里。取词失败时依次退到英文、再退到 key 本身：
 宁可界面上露出 `empty.title`，也不要空白——空白会让问题变成「页面是不是挂了」。
+
+- 支持中/英两种，键必须一一对应（`npm run check:i18n` 会挡）；
+- 语言在「我的 → 语言」里切，立即生效并记住；`?lang=en` 只用于预览，不改用户设置；
+- **不要把一句话拆成多个键再拼**：中文不用空格，英文要空格，拼起来就是 `直连·8 ms` 这种
+  两头不讨好的结果。词组级差异用 `\s` 标记（见 `en-US.json` 里的 `home.unreadBoth`）；
+- 中英数量词不同形（`1 new artifact` / `2 new artifacts`），单数单独一支文案，
+  不要在 JS 里拼 `s`。
 
 ### 3. manifest 由服务端生成
 
@@ -210,3 +227,28 @@ python tools/prepare_asr_assets.py                  # 没有则下载
 代码块 / **GFM 管道表**。表格是后补的：研报类 md 几乎都带表，之前原样吐出
 `| 指标 | 今日 |` 这种文本，等于没预览。判定条件是「表头列数 == 对齐行列数」，
 否则 `---` 分割线会被当成单列表格。
+
+## 十三、连接五态与离线
+
+连不上和没网是两件事，混成一个 `offline` 会把用户引到错误的操作上，所以状态机有五个态
+（`src/conn.js`）：`connecting` → `direct` / `relay` / `degraded` / `offline`。
+
+- 状态的唯一出口是 `runtime.conn`，界面、发送键、诊断卡全部订阅它，不各自维护 boolean；
+- **同源部署**（PWA 由桌面端自己托管，绑定里没有单独地址）也会探 `/m/instance`，
+  不能因为候选为空就判定不可达——那样会一边显示数据一边说连不上；
+- `degraded`（可达但慢）**允许发送**，只有 `offline` 才禁；
+- 断连时首屏读 `overview.js` 落的快照，并标「离线快照 · N 分钟前」，恢复后自动续上；
+- Service Worker **不缓存** `/m/instance`、`/m/api/`、`/m/mail/`：缓存优先会让断网时探针
+  命中旧 200，界面继续显示「已连桌面端」——这比报错更糟。
+
+## 十四、明暗主题
+
+`src/theme.js` 三档：跟随系统 / 浅色 / 深色，选择存本地，`<head>` 里的内联脚本在首帧前
+写 `data-theme`，避免刷新时先白后黑。
+
+`app.css` 顶部两套令牌，深色值写两遍（media query 一版给无 JS 首帧，`[data-theme="dark"]`
+一版给手动态），改一处要同步另一处。
+
+> 坑：品牌配置里的 `background_color` 是 PWA 启动图底色，很多品牌给的是深色（例如
+> `#060D1A`）。不能直接把它赋给 `--bg`——浅色主题会变成深底 + 深字，整页读不了。
+> 现在只取 7% 混进白底（`--bg-light`），保留色相又不丢对比度。

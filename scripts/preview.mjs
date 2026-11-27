@@ -173,6 +173,51 @@ const ARTIFACTS = [
   { id: 'demo-pptx', title: '转不了的幻灯（演示 503）', formats: ['pptx'], available_formats: ['pptx'], created_at: '2026-11-20T09:30:00' },
 ];
 
+/* ---------- /m/api/overview（BFF 聚合）mock ----------
+ * 真实端点在核心仓（尚未发版）。这里按方案 §6 的契约造一份：
+ * 首屏一个请求拿齐 指数 / 研判 / 自选 / 未读 / 任务。
+ * --no-bff 时返回 404，用来验证「桌面端版本较旧」的降级分支。
+ */
+const NO_BFF = process.argv.includes('--no-bff');
+
+const OVERVIEW = {
+  as_of: '15:00',
+  bff_version: 'preview',
+  indices: [
+    { code: '000001.SH', name: '上证指数', last: 3386.42, chg: 0.62 },
+    { code: '399001.SZ', name: '深证成指', last: 10842.15, chg: 1.24 },
+    { code: '399006.SZ', name: '创业板指', last: 2214.73, chg: -0.35 },
+  ],
+  research: {
+    id: 'demo-research',
+    title: '算力链：订单能见度延长到 Q2',
+    headline: '今日 51 个信号里，算力与半导体方向分 68、置信 84%。驱动来自先进封装涨价与北美云厂 capex 上修；拥挤度已到 88 分位。',
+    directionScore: 68,
+    confidence: 84,
+    derived: false,
+    drivers: [
+      { label: '先进封装涨价', value: '+2.4σ', tone: 'up' },
+      { label: '北美 capex 上修', value: '+18%', tone: 'up' },
+      { label: '拥挤度 88 分位', value: '偏高', tone: 'down' },
+      { label: '北向净流入', value: '32.4 亿', tone: 'up' },
+    ],
+    job: { id: 'job-demo', state: 'done', progress: 100, title: '今日研判' },
+  },
+  watchlist: [
+    { code: '688981', name: '中芯国际', last: 92.36, chg: 2.14, directionScore: 72, confidence: 84,
+      metrics: { '市盈率': '68.2', '换手': '3.1%', '量比': '1.42', '总市值': '7350 亿' },
+      drivers: [{ label: '先进封装产能' }, { label: '国产替代订单' }] },
+    { code: '600519', name: '贵州茅台', last: 1523.0, chg: -0.48, directionScore: 12, confidence: 61,
+      metrics: { '市盈率': '24.1', '换手': '0.32%', '量比': '0.88', '总市值': '1.91 万亿' } },
+    { code: '300750', name: '宁德时代', last: 214.8, chg: 1.06, directionScore: 44, confidence: 70 },
+    { code: '601899', name: '紫金矿业', last: 18.42, chg: 3.21, directionScore: 81, confidence: 88 },
+    { code: '000858', name: '五粮液', last: 138.6, chg: -1.12, directionScore: -28, confidence: 66 },
+    { code: '688111', name: '金山办公', last: 286.4, chg: -2.31, directionScore: -55, confidence: 74, derived: true },
+  ],
+  unread: { mail: 2, artifacts: 1 },
+  counts: { signals: 51, symbols: 42 },
+};
+
 /* ---------- 预览用的内存文件表（仅 dev） ----------
  * 真实后端把文件落到 outputs/inbox/；预览服务器不碰磁盘，只放内存，
  * 用来验证「上传 → 气泡 → 点开预览」整条链路。
@@ -334,6 +379,11 @@ const server = http.createServer(async (req, res) => {
           created_at: '2026-11-23T12:00:00', revoked: false, pubkey_hint: 'AAAA…' },
       ] },
     });
+  }
+
+  if (p === '/m/api/overview') {
+    if (NO_BFF) return sendJSON(res, { success: false, error: 'not found' }, 404);
+    return sendJSON(res, { success: true, data: OVERVIEW, meta: { source: 'preview' } });
   }
 
   if (p === '/m/brand') {

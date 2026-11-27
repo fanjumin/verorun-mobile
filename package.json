@@ -1,6 +1,6 @@
 {
   "name": "verorun-mobile",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "VeroRun 移动端（PWA）前端仓 — 零品牌硬编码，构建产物同步进核心仓 admin/static/mobile/",
@@ -11,6 +11,8 @@
   "scripts": {
     "sync": "node scripts/sync.mjs",
     "preview": "node scripts/preview.mjs",
-    "check": "node --check src/app.js && node --check src/sw.js && node --check scripts/sync.mjs && node --check scripts/preview.mjs"
+    "check": "node --check src/app.js && node --check src/theme.js && node --check src/conn.js && node --check src/overview.js && node --check src/sw.js && node --check scripts/sync.mjs && node --check scripts/preview.mjs && node --check scripts/check-i18n.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs",
+    "test": "npm run check && npm run check:i18n"
   }
 }

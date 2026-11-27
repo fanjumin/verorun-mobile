@@ -8,16 +8,19 @@
  * 版本号变更即触发更新：改完 app.js / app.css 记得抬 CACHE 版本。
  * ============================================================ */
 
-const CACHE = 'verorun-mobile-v14';
+const CACHE = 'verorun-mobile-v16';
 
 const SHELL = [
   '/m/',
   '/m/app.css',
   '/m/app.js',
   '/m/binding.js',
+  '/m/theme.js',
+  '/m/conn.js',
+  '/m/overview.js',
   '/m/vendor/jsQR.js',
   '/m/i18n/zh-CN.json',
-  '/m/i18n/en.json',
+  '/m/i18n/en-US.json',
 ];
 
 self.addEventListener('install', (event) => {
@@ -60,6 +63,14 @@ self.addEventListener('fetch', (event) => {
   // 就算 install 阶段预热进缓存，也永远没有代码把它取出来用。
   const handled = url.pathname.startsWith('/m/') || url.pathname.startsWith('/static/brand/');
   if (!handled) return;
+
+  // 这些不是静态壳，缓存了会骗人：/m/instance 是连通性探针，缓存优先会让
+  // 断网时探针命中旧 200，界面继续显示「已连桌面端」；/m/api、/m/mail 是
+  // 业务数据，读到旧值比报错更危险。一律不接管，交给网络——断网就是失败，
+  // 这正是五态判定想看到的结果。
+  const NO_CACHE = ['/m/instance', '/m/bindings'];
+  const NO_CACHE_PREFIX = ['/m/api/', '/m/mail/', '/m/pair/', '/m/auth/'];
+  if (NO_CACHE.includes(url.pathname) || NO_CACHE_PREFIX.some((p) => url.pathname.startsWith(p))) return;
 
   // 导航请求：先网络（保证发版后能拿到新壳），断网再回缓存
   if (req.mode === 'navigate') {

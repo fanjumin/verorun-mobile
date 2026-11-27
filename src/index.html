@@ -21,6 +21,25 @@
   <meta name="apple-mobile-web-app-title" content="">
   <meta name="format-detection" content="telephone=no">
 
+  <!--
+    首屏防闪烁：样式表之前先把 data-theme 写好。
+    没有这段，选深色的用户会先看到一帧浅色再跳深色。
+    主题逻辑在 theme.js，这里只做「读到什么就画什么」，不做判断以外的副作用。
+  -->
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem('verorun.mobile.theme.v1') || 'auto';
+        var dark = mode === 'dark' || (mode !== 'light'
+          && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var root = document.documentElement;
+        root.dataset.theme = dark ? 'dark' : 'light';
+        root.dataset.themeMode = mode;
+        root.style.colorScheme = dark ? 'dark' : 'light';
+      } catch (e) { /* 隐私模式：交给 theme.js 兜底 */ }
+    })();
+  </script>
+
   <link rel="manifest" href="/m/manifest.webmanifest">
   <link rel="icon" href="" id="meta-favicon">
   <link rel="apple-touch-icon" href="" id="meta-apple-touch-icon">
@@ -99,90 +118,290 @@
 
   <!-- 主界面 -->
   <div class="app hidden" id="app">
-    <!-- 离线：直连与中继都不通。仍可看历史，但不能发新任务 -->
-    <div class="offline hidden" id="offline" role="status">
-      <span class="offline-text" data-i18n="offline.text"></span>
-      <button class="offline-retry" id="offline-retry" type="button" data-i18n="offline.retry"></button>
+
+    <!-- 连接态横幅：五态机唯一出口。可点 → 诊断卡（路由/延迟/最后同步/重探） -->
+    <button class="conn-strip" id="conn-strip" type="button" data-state="connecting"
+            aria-expanded="false" aria-controls="conn-panel">
+      <span class="conn-dot" aria-hidden="true"></span>
+      <span class="conn-label" id="conn-label" data-i18n="conn.connecting"></span>
+      <span class="conn-route" id="conn-route"></span>
+      <svg class="conn-chev" width="12" height="12" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+           aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+    </button>
+
+    <div class="conn-panel hidden" id="conn-panel" role="dialog" aria-labelledby="conn-panel-title">
+      <h3 id="conn-panel-title" data-i18n="conn.diag.title"></h3>
+      <div class="conn-row"><span data-i18n="conn.diag.route"></span><b id="diag-route">—</b></div>
+      <div class="conn-row"><span data-i18n="conn.diag.latency"></span><b id="diag-latency">—</b></div>
+      <div class="conn-row"><span data-i18n="conn.diag.lastSync"></span><b id="diag-sync">—</b></div>
+      <div class="conn-row"><span data-i18n="conn.diag.instance"></span><b id="diag-instance">—</b></div>
+      <div class="conn-row"><span data-i18n="conn.diag.base"></span><b id="diag-base">—</b></div>
+      <div class="conn-actions">
+        <button class="btn-sm" id="conn-close" type="button" data-i18n="action.close"></button>
+        <button class="btn-sm primary" id="conn-retry" type="button" data-i18n="conn.retry"></button>
+      </div>
     </div>
+
     <header class="topbar">
       <img class="brand-icon" id="brand-icon" src="" alt="" aria-hidden="true">
       <div class="brand-text">
         <div class="brand-name" id="brand-name"></div>
         <div class="brand-desc" id="brand-desc"></div>
       </div>
-      <button class="icon-btn" id="btn-menu" type="button" aria-haspopup="menu" aria-expanded="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <path d="M5 7h14M5 12h14M5 17h14"></path>
+      <button class="icon-btn" id="btn-me" type="button" aria-label="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="8.5" r="3.6"></circle>
+          <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"></path>
         </svg>
-        <span class="sr-only" data-i18n="menu.open"></span>
+        <span class="sr-only" data-i18n="tab.me"></span>
       </button>
     </header>
 
-    <div class="sheet-backdrop hidden" id="sheet-backdrop"></div>
-    <div class="sheet hidden" id="sheet" role="menu" aria-labelledby="btn-menu">
-      <button class="sheet-item" id="btn-new" type="button" role="menuitem" data-i18n="menu.newChat"></button>
-      <button class="sheet-item" id="btn-artifacts" type="button" role="menuitem" data-i18n="menu.artifacts"></button>
-      <button class="sheet-item" id="btn-files" type="button" role="menuitem" data-i18n="menu.files"></button>
-      <button class="sheet-item" id="btn-mail" type="button" role="menuitem" data-i18n="menu.mail"></button>
-      <button class="sheet-item" id="btn-about" type="button" role="menuitem" data-i18n="menu.about"></button>
-      <button class="sheet-item" id="btn-reload" type="button" role="menuitem" data-i18n="menu.reload"></button>
-      <a class="sheet-item" id="btn-logout" href="/admin/logout" role="menuitem" data-i18n="menu.logout"></a>
+    <div class="views" id="views">
+
+      <!-- ============ 首页 ============ -->
+      <section class="view active" id="view-home" data-view="home">
+        <div class="vscroll" id="home-scroll">
+          <div class="home-hero">
+            <div class="hh-title" id="home-hello"></div>
+            <div class="hh-sub" id="home-asof"></div>
+          </div>
+          <div class="idx-row" id="home-indices"></div>
+          <div class="card research" id="home-research"></div>
+          <button class="unread-line hidden" id="home-unread" type="button">
+            <span class="ul-dot" aria-hidden="true"></span>
+            <span id="home-unread-text"></span>
+          </button>
+          <div class="sec-head">
+            <h2 data-i18n="home.watch"></h2>
+            <button class="more" id="home-watch-more" type="button" data-i18n="home.all"></button>
+          </div>
+          <div id="home-watch"></div>
+        </div>
+      </section>
+
+      <!-- ============ 自选 ============ -->
+      <section class="view" id="view-watch" data-view="watch">
+        <div class="vscroll">
+          <div class="home-hero">
+            <div class="hh-title" data-i18n="watch.title"></div>
+            <div class="hh-sub" id="watch-asof"></div>
+          </div>
+          <div class="card" style="padding:4px 12px" id="watch-list"></div>
+        </div>
+      </section>
+
+      <!-- ============ 对话 ============ -->
+      <section class="view" id="view-chat" data-view="chat">
+        <div class="chat-head">
+          <span id="chat-title" data-i18n="chat.title"></span>
+          <button class="more" id="btn-new" type="button" data-i18n="menu.newChat"></button>
+        </div>
+        <main class="thread" id="thread" aria-live="polite">
+          <!-- 空态：文案全部走 i18n，示例问题也来自 i18n，不写死 -->
+          <div class="empty" id="empty">
+            <div class="empty-title" id="empty-title"></div>
+            <div class="empty-hint" data-i18n="empty.hint"></div>
+            <div class="chips" id="chips"></div>
+          </div>
+        </main>
+        <div class="offline hidden" id="insecure" data-i18n="notice.insecure"></div>
+        <div class="attach-strip hidden" id="attach-strip"></div>
+        <form class="composer" id="composer" autocomplete="off">
+          <button class="attach-btn" id="btn-attach" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14"></path>
+            </svg>
+            <span class="sr-only" data-i18n="attach.add"></span>
+          </button>
+          <!-- 与后端 /files/upload 的白名单保持一致，别在前端放宽 -->
+          <input type="file" id="file-input" class="hidden" multiple
+                 accept="image/*,application/pdf,.doc,.docx,.txt,.md,.markdown,.csv,.json,.zip,.py,.js,.ts,.tsx,.jsx,.html,.css,.yml,.yaml,.xml,.sql,.sh,.ps1,.toml,.ini,.conf,.log,.pptx,.xlsx,.xlsm">
+          <textarea class="input" id="input" rows="1"
+                    data-i18n-placeholder="composer.placeholder" maxlength="8000"></textarea>
+          <button class="mic-btn hidden" id="btn-mic" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"></path>
+            </svg>
+            <span class="sr-only" data-i18n="voice.start"></span>
+          </button>
+          <button class="send-btn" id="btn-send" type="submit" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"></path>
+            </svg>
+            <span class="sr-only" data-i18n="composer.send"></span>
+          </button>
+          <button class="send-btn stop-btn hidden" id="btn-stop" type="button">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <rect x="7" y="7" width="10" height="10" rx="2"></rect>
+            </svg>
+            <span class="sr-only" data-i18n="composer.stop"></span>
+          </button>
+        </form>
+      </section>
+
+      <!-- ============ 产物 ============ -->
+      <section class="view" id="view-docs" data-view="docs">
+        <div class="docs-tabs" id="docs-tabs">
+          <button class="docs-tab active" type="button" data-docs="artifacts" data-i18n="artifacts.title"></button>
+          <button class="docs-tab" type="button" data-docs="files" data-i18n="files.title"></button>
+          <button class="docs-tab" type="button" data-docs="mail" data-i18n="mail.title"></button>
+        </div>
+        <div class="vscroll" id="docs-body"></div>
+      </section>
+
+      <!-- ============ 我的（设置中心） ============ -->
+      <section class="view" id="view-me" data-view="me">
+        <div class="vscroll">
+          <div class="me-acct">
+            <div class="me-av" id="me-avatar">•</div>
+            <div style="flex:1 1 auto;min-width:0">
+              <div class="ma-name" id="me-name"></div>
+              <div class="ma-sub" id="me-sub"></div>
+            </div>
+          </div>
+
+          <div class="me-group">
+            <div class="me-row">
+              <span class="mr-icon">UI</span>
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.theme"></div>
+              </div>
+              <div class="seg3" id="theme-seg" role="group" aria-label="theme">
+                <button type="button" data-theme-mode="auto" data-i18n="me.themeAuto"></button>
+                <button type="button" data-theme-mode="light" data-i18n="me.themeLight"></button>
+                <button type="button" data-theme-mode="dark" data-i18n="me.themeDark"></button>
+              </div>
+            </div>
+            <div class="me-row">
+              <span class="mr-icon">文A</span>
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.lang"></div>
+              </div>
+              <div class="seg2" id="lang-seg" role="group" aria-label="language">
+                <button type="button" data-lang="zh-CN">中文</button>
+                <button type="button" data-lang="en-US">EN</button>
+              </div>
+            </div>
+            <button class="me-row tappable" id="me-conn" type="button">
+              <span class="mr-icon">⇄</span>
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.conn"></div>
+                <div class="mr-sub" id="me-conn-sub"></div>
+              </div>
+              <span class="mr-val" id="me-conn-val"></span>
+            </button>
+            <button class="me-row tappable" id="me-voice" type="button">
+              <span class="mr-icon">◉</span>
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.voice"></div>
+                <div class="mr-sub" data-i18n="me.voiceDesc"></div>
+              </div>
+              <span class="mr-val" id="me-voice-val"></span>
+            </button>
+          </div>
+
+          <div class="me-group">
+            <button class="me-row tappable" id="me-reload" type="button">
+              <span class="mr-icon">↻</span>
+              <div class="mr-body"><div class="mr-title" data-i18n="menu.reload"></div></div>
+            </button>
+            <button class="me-row tappable" id="me-about" type="button">
+              <span class="mr-icon">v</span>
+              <div class="mr-body"><div class="mr-title" data-i18n="me.about"></div></div>
+              <span class="mr-val" id="me-version"></span>
+            </button>
+            <a class="me-row tappable" id="me-logout" href="/admin/logout">
+              <span class="mr-icon">⎋</span>
+              <div class="mr-body"><div class="mr-title" data-i18n="menu.logout"></div></div>
+            </a>
+          </div>
+
+          <p class="me-foot" data-i18n="me.foot"></p>
+        </div>
+      </section>
+
     </div>
 
-    <main class="thread" id="thread" aria-live="polite">
-      <!-- 空态：文案全部走 i18n，示例问题也来自 i18n，不写死 -->
-      <div class="empty" id="empty">
-        <div class="empty-title" id="empty-title"></div>
-        <div class="empty-hint" data-i18n="empty.hint"></div>
-        <div class="chips" id="chips"></div>
-      </div>
-    </main>
-
-    <div class="offline hidden" id="insecure" data-i18n="notice.insecure"></div>
-    <div class="offline hidden" id="offline" data-i18n="offline.banner"></div>
-
-    <div class="error-bar hidden" id="error-bar" role="alert">
-      <span id="error-text"></span>
-      <button class="error-close" id="error-close" type="button" aria-label="×">×</button>
-    </div>
-
-    <div class="attach-strip hidden" id="attach-strip"></div>
-
-    <form class="composer" id="composer" autocomplete="off">
-      <button class="attach-btn" id="btn-attach" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-             stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 5v14M5 12h14"></path>
-        </svg>
-        <span class="sr-only" data-i18n="attach.add"></span>
-      </button>
-      <!-- 与后端 /files/upload 的白名单保持一致，别在前端放宽 -->
-      <input type="file" id="file-input" class="hidden" multiple
-             accept="image/*,application/pdf,.doc,.docx,.txt,.md,.markdown,.csv,.json,.zip,.py,.js,.ts,.tsx,.jsx,.html,.css,.yml,.yaml,.xml,.sql,.sh,.ps1,.toml,.ini,.conf,.log,.pptx,.xlsx,.xlsm">
-      <textarea class="input" id="input" rows="1"
-                data-i18n-placeholder="composer.placeholder" maxlength="8000"></textarea>
-      <button class="mic-btn hidden" id="btn-mic" type="button">
+    <nav class="tabbar" id="tabbar" role="tablist">
+      <button class="active" type="button" data-view="home" role="tab" aria-selected="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
              stroke-linecap="round" stroke-linejoin="round">
-          <rect x="9" y="3" width="6" height="11" rx="3"></rect>
-          <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"></path>
+          <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"></path>
         </svg>
-        <span class="sr-only" data-i18n="voice.start"></span>
+        <span data-i18n="tab.home"></span>
       </button>
-      <button class="send-btn" id="btn-send" type="submit" disabled>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+      <button type="button" data-view="watch" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
              stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"></path>
+          <path d="M4 18l4.5-5 3.5 3L20 6"></path>
+          <path d="M15.5 6H20v4.5"></path>
         </svg>
-        <span class="sr-only" data-i18n="composer.send"></span>
+        <span data-i18n="tab.watch"></span>
       </button>
-      <button class="send-btn stop-btn hidden" id="btn-stop" type="button">
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <rect x="7" y="7" width="10" height="10" rx="2"></rect>
+      <button type="button" data-view="chat" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 12a7.5 7.5 0 0 1-7.5 7.5H9L5 22v-4.2A7.4 7.4 0 0 1 4.5 12 7.5 7.5 0 0 1 12 4.5h.5A7.5 7.5 0 0 1 20 12z"></path>
         </svg>
-        <span class="sr-only" data-i18n="composer.stop"></span>
+        <span data-i18n="tab.chat"></span>
       </button>
-    </form>
+      <button type="button" data-view="docs" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path>
+          <path d="M14 3v5h5M8.5 13h7M8.5 16.5h4.5"></path>
+        </svg>
+        <span data-i18n="tab.docs"></span>
+      </button>
+      <button type="button" data-view="me" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="8.5" r="3.6"></circle>
+          <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"></path>
+        </svg>
+        <span data-i18n="tab.me"></span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="error-bar hidden" id="error-bar" role="alert">
+    <span id="error-text"></span>
+    <button class="error-close" id="error-close" type="button" aria-label="×">×</button>
+  </div>
+
+  <!-- 个股详情：底部弹层。数据来自 /m/api/overview 的同一行，不额外扇出请求 -->
+  <div class="stock-sheet" id="stock-sheet" role="dialog" aria-modal="true" aria-labelledby="stock-name">
+    <div class="grab" aria-hidden="true"></div>
+    <div class="stock-head">
+      <div style="min-width:0">
+        <div class="sh-name" id="stock-name"></div>
+        <div class="sh-code" id="stock-code"></div>
+      </div>
+      <div class="sh-px">
+        <b id="stock-price">—</b>
+        <span id="stock-chg"></span>
+      </div>
+    </div>
+    <div class="stock-band-row">
+      <span id="stock-band-name">—</span>
+      <span id="stock-conf"></span>
+    </div>
+    <div class="bands" id="stock-bands"></div>
+    <div class="stock-metrics" id="stock-metrics"></div>
+    <div class="card research hidden" id="stock-drivers" style="margin-top:12px"></div>
+    <div class="stock-actions">
+      <button class="btn-sm" id="stock-close" type="button" data-i18n="action.close"></button>
+      <button class="btn-sm primary" id="stock-ask" type="button" data-i18n="stock.ask"></button>
+    </div>
   </div>
 
   <!-- 语音听写态：全屏，边听边出字。
@@ -214,7 +433,8 @@
     </div>
   </div>
 
-  <!-- 浏览面板：产物 / 桌面文件 / 邮件，三段共用同一个弹层 -->
+  <!-- 浏览面板：产物 / 桌面文件 / 邮件，三段共用同一个弹层。
+       产物 Tab 已内置同名列表；这里保留给「从对话里点开」的深链场景。 -->
   <div class="preview hidden" id="artifacts" role="dialog" aria-modal="true">
     <header class="preview-bar">
       <button class="icon-btn" id="artifacts-close" type="button">

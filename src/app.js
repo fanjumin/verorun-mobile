@@ -28,8 +28,13 @@ import {
   loadBinding, saveBinding, clearBinding, ensureKeypair, pairWithCode,
   handshake, normalizeBase,
 } from './binding.js';
+import {
+  initTheme, applyTheme, themeMode, resolvedTheme, setBrandColor, onThemeChange,
+} from './theme.js';
+import { CONN, isOnlineState, resolveRoute, createMachine } from './conn.js';
+import { loadOverview, readSnapshot, bandIndex } from './overview.js';
 
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.3.0';
 
 const API = {
   brand: '/m/brand',
@@ -64,7 +69,7 @@ const STORAGE = {
   locale: 'verorun.mobile.locale.v1',
 };
 
-const SUPPORTED_LOCALES = ['zh-CN', 'en'];
+const SUPPORTED_LOCALES = ['zh-CN', 'en-US'];
 const MAX_HISTORY = 400;
 
 /* 中性兜底：不是某个品牌的颜色，只保证接口异常时界面仍可用 */
@@ -113,10 +118,50 @@ const el = {
   tabMail: $('panel-tab-mail'),
   btnSend: $('btn-send'),
   btnStop: $('btn-stop'),
-  btnMenu: $('btn-menu'),
-  sheet: $('sheet'),
-  backdrop: $('sheet-backdrop'),
-  offline: $('offline'),
+  connStrip: $('conn-strip'),
+  connLabel: $('conn-label'),
+  connRoute: $('conn-route'),
+  connPanel: $('conn-panel'),
+  connClose: $('conn-close'),
+  connRetry: $('conn-retry'),
+  diagRoute: $('diag-route'),
+  diagLatency: $('diag-latency'),
+  diagSync: $('diag-sync'),
+  diagInstance: $('diag-instance'),
+  diagBase: $('diag-base'),
+  tabbar: $('tabbar'),
+  homeHello: $('home-hello'),
+  homeAsof: $('home-asof'),
+  homeIndices: $('home-indices'),
+  homeResearch: $('home-research'),
+  homeUnread: $('home-unread'),
+  homeUnreadText: $('home-unread-text'),
+  homeWatch: $('home-watch'),
+  watchAsOf: $('watch-asof'),
+  watchList: $('watch-list'),
+  docsBody: $('docs-body'),
+  meName: $('me-name'),
+  meSub: $('me-sub'),
+  meAvatar: $('me-avatar'),
+  meConnSub: $('me-conn-sub'),
+  meConnVal: $('me-conn-val'),
+  meVoiceVal: $('me-voice-val'),
+  meVersion: $('me-version'),
+  themeSeg: $('theme-seg'),
+  langSeg: $('lang-seg'),
+  stockSheet: $('stock-sheet'),
+  stockName: $('stock-name'),
+  stockCode: $('stock-code'),
+  stockPrice: $('stock-price'),
+  stockChg: $('stock-chg'),
+  stockBandName: $('stock-band-name'),
+  stockConf: $('stock-conf'),
+  stockBands: $('stock-bands'),
+  stockMetrics: $('stock-metrics'),
+  stockDrivers: $('stock-drivers'),
+  stockClose: $('stock-close'),
+  stockAsk: $('stock-ask'),
+  toast: $('toast'),
   insecure: $('insecure'),
   errorBar: $('error-bar'),
   errorText: $('error-text'),
@@ -124,8 +169,6 @@ const el = {
   metaFavicon: $('meta-favicon'),
   metaAppleIcon: $('meta-apple-touch-icon'),
   pairAddr: $('pair-addr'),
-  offline: $('offline'),
-  offlineRetry: $('offline-retry'),
   pair: $('pair'),
   pairForm: $('pair-form'),
   pairCode: $('pair-code'),
@@ -147,7 +190,9 @@ const runtime = {
   fallbackDict: {},
   brand: { ...NEUTRAL_BRAND },
   binding: null,        // 绑定记录（instance_id / device_token / base / home / relay）
-  offline: false,       // true = 直连与中继都不通（仍可看历史，不能发）
+  conn: createMachine(CONN.CONNECTING),
+  online: false,        // 由 conn 派生：能发请求即 true（degraded 也算在线）
+  view: 'home',
   history: [],          // [{ role:'user'|'assistant', content:string, attachments?:[] }]
   pending: [],          // 已上传、待随本条消息发出的附件
   uploading: 0,         // 正在上传的数量（>0 时禁用发送，避免半截附件）
@@ -155,7 +200,18 @@ const runtime = {
   runId: null,
   abort: null,
   streaming: null,      // { bubble, buffer, rafId }
+  ov: null,             // 归一化后的 overview
+  ovAt: 0,              // overview 数据时间
+  ovStatus: 'idle',     // idle | loading | done
+  ovError: '',          // '' | bff_missing | auth | network | bad_payload
+  ovStale: false,
+  stock: null,          // 当前打开详情的自选行
 };
+
+/** 「能不能发请求」：只有两个真在线态算；connecting 视为在线（避免一进来就禁用输入） */
+function isOffline() {
+  return runtime.conn.state === CONN.OFFLINE;
+}
 
 /* ============================================================
  * 请求封装：基址 + 设备 token
@@ -190,55 +246,15 @@ function apiFetch(path, options) {
 }
 
 /* ============================================================
- * 基址选择：直连 → 中继 → 离线（工单 P1）
+ * 连接：直连 → 中继 → 断连
  *
  * 一台手机记两个地址：`home`（家里/局域网的直连源）与 `relay`（中转域名）。
- * 每次启动按顺序探一次，选第一个「真是那台机器」的；都不通就进离线态——
+ * 每次启动按顺序探一次，选第一个「真是那台机器」的；都不通进 offline 态——
  * **不静默连到别的实例**，也不把用户扔在空白页（历史与产物仍可看）。
+ *
+ * 状态的唯一出口是 runtime.conn（五态机，见 conn.js）：
+ * 界面、发送按钮、横幅、诊断卡全部订阅它，不各自维护 boolean。
  * ============================================================ */
-
-const PROBE_TIMEOUT = 800;      // 工单 P1：上次地址 800ms 探测
-
-/** 探一个基址：能通、且 instance_id 对得上才算数。 */
-async function probeBase(base, instanceId) {
-  const prefix = String(base || '').replace(/\/+$/, '');
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT);
-  try {
-    const res = await fetch(`${prefix}/m/instance`, {
-      signal: ctrl.signal,
-      cache: 'no-store',
-      // 同源才带 cookie；跨源（中继/局域网 IP）靠 Authorization，带 cookie 会被拦
-      credentials: prefix ? 'omit' : 'same-origin',
-      headers: { Accept: 'application/json' },
-    });
-    if (!res.ok) return false;
-    const data = await res.json().catch(() => null);
-    // 只认「同一台」：同名服务、路由器把地址分给了别的机器、手工改地址，
-    // 全部在这里挡住（工单 §1.2 要求 2）
-    return !!(data && data.instance_id && data.instance_id === instanceId);
-  } catch (_) {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * @returns {Promise<{ok:boolean, base:string, via:'direct'|'relay'|'offline'}>}
- */
-async function resolveBase(binding) {
-  const iid = binding.instance_id || '';
-  const home = binding.home || binding.base || '';
-  const candidates = [{ base: home, via: 'direct' }];
-  if (binding.relay && binding.relay !== home) {
-    candidates.push({ base: binding.relay, via: 'relay' });
-  }
-  for (const c of candidates) {
-    if (await probeBase(c.base, iid)) return { ok: true, base: c.base, via: c.via };
-  }
-  return { ok: false, base: home, via: 'offline' };
-}
 
 /** 走通的那条路记下来，下次先试它；直连地址单独留一份，回家时会自动切回来。 */
 function persistRoute(binding, route) {
@@ -253,21 +269,66 @@ function persistRoute(binding, route) {
   return next;
 }
 
-async function retryRoute() {
-  if (!runtime.binding) return;
-  if (el.offlineRetry) el.offlineRetry.disabled = true;
+/**
+ * 探测一次并把结果写进状态机。
+ * @returns {Promise<{ok:boolean, base:string, via:string, latency:number, degraded:boolean}>}
+ */
+async function detectRoute(opts = {}) {
+  const binding = runtime.binding;
+  if (!binding) {
+    runtime.conn.transition(CONN.OFFLINE, { reason: 'no_binding' });
+    return { ok: false, base: '', via: '', latency: 0, degraded: false };
+  }
+  if (!opts.quiet) runtime.conn.transition(CONN.CONNECTING, { reason: 'probe' });
+  const route = await resolveRoute(binding, { timeout: opts.timeout || 1500 });
+  if (route.ok) {
+    runtime.binding = persistRoute(binding, route);
+    runtime.online = true;
+    const state = route.degraded
+      ? CONN.DEGRADED
+      : route.via === 'relay' ? CONN.RELAY : CONN.DIRECT;
+    runtime.conn.transition(state, {
+      via: route.via,
+      base: route.base,
+      latency: route.latency,
+      instanceId: runtime.binding.instance_id || '',
+      reason: route.degraded ? 'slow' : 'ok',
+    });
+  } else {
+    runtime.online = false;
+    runtime.conn.transition(CONN.OFFLINE, {
+      via: '',
+      base: (binding.home || binding.base || ''),
+      latency: route.latency || 0,
+      instanceId: binding.instance_id || '',
+      reason: 'unreachable',
+    });
+  }
+  return route;
+}
+
+/** 手动重探：地址变了才重载（握手/SSE 全按新基址重来），没变就地恢复。 */
+async function retryConnection() {
+  if (!runtime.binding) return false;
+  if (el.connRetry) el.connRetry.disabled = true;
+  if (el.connStrip) el.connStrip.dataset.busy = '1';
+  const before = runtime.binding.base;
   try {
-    const route = await resolveBase(runtime.binding);
-    if (route.ok) {
-      persistRoute(runtime.binding, route);
-      runtime.offline = false;
-      location.reload();     // 重载最干净：握手、产物、SSE 全按新基址重来
-      return;
+    const route = await detectRoute();
+    if (!route.ok) {
+      notify(t('conn.retryFail'));
+      return false;
     }
-    runtime.offline = true;
+    if (route.base !== before) {
+      location.reload();
+      return true;
+    }
+    notify(t('conn.retryOk'));
+    refreshHome(true);
+    return true;
   } finally {
-    if (el.offlineRetry) el.offlineRetry.disabled = false;
-    if (el.offline) el.offline.classList.toggle('hidden', !runtime.offline);
+    if (el.connRetry) el.connRetry.disabled = false;
+    if (el.connStrip) delete el.connStrip.dataset.busy;
   }
 }
 
@@ -294,41 +355,59 @@ function pickLocale() {
   return 'zh-CN';
 }
 
+/** 统一 locale 标签：内部只用 zh-CN / en-US（与桌面端 i18n 同口径）。 */
 function normalizeLocale(tag) {
   if (!tag) return '';
   const low = String(tag).toLowerCase();
   if (low.startsWith('zh')) return 'zh-CN';
-  if (low.startsWith('en')) return 'en';
+  if (low.startsWith('en')) return 'en-US';
   return '';
 }
 
+/**
+ * 取语言包。canonical 是 en-US，但旧版壳（SW 缓存的 app.js）会请求 en.json，
+ * 所以保留一个版本周期的回退读取，避免升级瞬间露出裸 key。
+ */
 async function loadDict(locale) {
-  try {
-    const res = await fetch(API.i18n(locale), { cache: 'no-cache' });
-    if (!res.ok) throw new Error(String(res.status));
-    return await res.json();
-  } catch (_) {
-    return null;
+  const tries = [locale];
+  if (locale === 'en-US') tries.push('en');
+  for (const name of tries) {
+    try {
+      const res = await fetch(API.i18n(name), { cache: 'no-cache' });
+      if (!res.ok) continue;
+      return await res.json();
+    } catch (_) { /* 试下一个名字 */ }
   }
+  return null;
 }
 
 async function initI18n() {
   runtime.locale = pickLocale();
-  const [main, fallback] = await Promise.all([
-    loadDict(runtime.locale),
-    runtime.locale === 'en' ? Promise.resolve(null) : loadDict('en'),
-  ]);
-  runtime.dict = main || {};
-  runtime.fallbackDict = fallback || (runtime.locale === 'en' ? runtime.dict : {});
+  await loadLocaleDict(runtime.locale);
   document.documentElement.lang = runtime.locale;
 }
 
-/** 取文案。缺 key 时退到英文，再退到 key 本身（宁可露出 key，也不要空白）。 */
+async function loadLocaleDict(locale) {
+  const other = locale === 'zh-CN' ? 'en-US' : 'zh-CN';
+  const [main, fallback] = await Promise.all([loadDict(locale), loadDict(other)]);
+  runtime.dict = main || {};
+  runtime.fallbackDict = fallback || (main ? runtime.dict : {});
+}
+
+/**
+ * 取文案。缺 key 时退到另一种语言，再退到 key 本身
+ * （宁可露出 key，也不要空白——空字符串在界面上完全不可诊断）。
+ *
+ * 插值统一 {{name}}；同时兼容旧的 {name}，让老语言包不必一次性改完。
+ */
 function t(key, vars) {
   const raw = runtime.dict[key] ?? runtime.fallbackDict[key] ?? key;
   if (!vars) return raw;
-  return String(raw).replace(/\{(\w+)\}/g, (m, name) =>
-    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : m);
+  return String(raw)
+    .replace(/\{\{\s*(\w+)\s*\}\}/g, (m, name) =>
+      Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : m)
+    .replace(/\{(\w+)\}/g, (m, name) =>
+      Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : m);
 }
 
 function applyI18n() {
@@ -346,6 +425,46 @@ function applyI18n() {
   });
 }
 
+/** 切换语言：不重载页面，保留当前 Tab、滚动位置、草稿与任务进度。 */
+async function setLocale(locale) {
+  const next = normalizeLocale(locale) || 'zh-CN';
+  if (next === runtime.locale) return;
+  runtime.locale = next;
+  try { localStorage.setItem(STORAGE.locale, next); } catch (_) { /* 隐私模式 */ }
+  await loadLocaleDict(next);
+  document.documentElement.lang = next;
+  // 品牌名/副标题跟语言走：接口按 locale 返回，不在前端硬翻
+  try {
+    runtime.brand = await loadBrand(next);
+    applyBrand();
+  } catch (_) { /* 品牌刷新失败不该挡住切换 */ }
+  applyI18n();
+  repaint();
+  notify(t('me.langChanged'));
+}
+
+/** 语言/主题切换后重绘所有动态节点（静态节点由 applyI18n 负责）。 */
+function repaint() {
+  renderChips();
+  renderThread();
+  renderHome();
+  renderWatch();
+  renderMe();
+  renderDocsTab(true);
+  updateConnUI(runtime.conn.snapshot());
+  if (runtime.stock) openStock(runtime.stock);
+}
+
+/* ---------------- 轻提示 ---------------- */
+let toastTimer = 0;
+function notify(text) {
+  if (!el.toast || !text) return;
+  el.toast.textContent = text;
+  el.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2000);
+}
+
 /* ============================================================
  * 品牌
  * ============================================================ */
@@ -355,7 +474,20 @@ async function loadBrand(locale) {
     const res = await fetch(`${API.brand}?locale=${encodeURIComponent(locale)}`, { cache: 'no-cache' });
     if (!res.ok) throw new Error(String(res.status));
     const data = await res.json();
-    return { ...NEUTRAL_BRAND, ...data, icons: (data && data.icons) || {} };
+    const brand = { ...NEUTRAL_BRAND, ...data, icons: (data && data.icons) || {} };
+    // 品牌名是专有名词：品牌多语言包常常只登记了中文，英文下会回落成小写的 id。
+    // 这种情况下再取一次默认语言的名字，避免界面里出现「tarka」这种不像名字的串。
+    // 描述不回落——英文界面里塞一句中文品牌描述比不显示更糟（applyBrand 会整行隐藏）。
+    if (!brand.name || brand.name === brand.id) {
+      try {
+        const base = await (await fetch(API.brand, { cache: 'no-cache' })).json();
+        if (base && base.name) {
+          brand.name = base.name;
+          brand.short_name = base.short_name || brand.short_name || base.name;
+        }
+      } catch (_) { /* 取不到就沿用 id，至少不是空的 */ }
+    }
+    return brand;
   } catch (_) {
     return { ...NEUTRAL_BRAND };
   }
@@ -387,7 +519,7 @@ function applyBrand() {
 
   document.title = name;
   setMeta('name', 'description', brand.description || '');
-  setMeta('name', 'theme-color', brand.theme_color || NEUTRAL_BRAND.theme_color);
+  setBrandColor(brand.theme_color || NEUTRAL_BRAND.theme_color);
   setMeta('name', 'apple-mobile-web-app-title', short);
 
   const icon192 = iconFor(192);
@@ -406,7 +538,7 @@ function applyBrand() {
 
   el.brandName.textContent = name;
   el.brandDesc.textContent = brand.description || '';
-  if (!brand.description) el.brandDesc.classList.add('hidden');
+  el.brandDesc.classList.toggle('hidden', !brand.description);
 
   const root = document.documentElement.style;
   root.setProperty('--brand', brand.theme_color || NEUTRAL_BRAND.theme_color);
@@ -752,8 +884,9 @@ function syncSendState() {
   const hasText = el.input.value.trim().length > 0;
   // 只有附件没有文字也能发（后端要求 message 非空，提交时补一句占位文案）
   const canSend = (hasText || runtime.pending.length > 0) && runtime.uploading === 0;
-  // 离线（家里不可达）时禁止发送：点了也只会得到一个难看的网络错误
-  el.btnSend.disabled = runtime.busy || !canSend || runtime.offline;
+  // 断连（桌面端不可达）时禁止发送：点了也只会得到一个难看的网络错误。
+  // degraded 仍允许发送——慢不等于不能发。
+  el.btnSend.disabled = runtime.busy || !canSend || isOffline();
   el.btnStop.classList.toggle('hidden', !runtime.busy);
   el.btnSend.classList.toggle('hidden', runtime.busy);
   el.btnAttach.disabled = runtime.busy;
@@ -1634,7 +1767,8 @@ function artifactIconSvg(fmt) {
 }
 
 function renderArtifactList() {
-  el.artifactsBody.innerHTML = '';
+  const box = panelBox();
+  box.innerHTML = '';
   const wrap = document.createElement('div');
   wrap.className = 'art-list';
 
@@ -1643,7 +1777,7 @@ function renderArtifactList() {
     note.className = 'preview-note';
     note.textContent = ARTIFACTS.loaded ? t('artifacts.empty') : t('artifacts.loading');
     wrap.appendChild(note);
-    el.artifactsBody.appendChild(wrap);
+    box.appendChild(wrap);
     return;
   }
 
@@ -1679,13 +1813,23 @@ function renderArtifactList() {
     wrap.appendChild(row);
   });
 
-  el.artifactsBody.appendChild(wrap);
+  box.appendChild(wrap);
 }
 
-const PANEL = { tab: 'artifacts' };
+const PANEL = {
+  tab: 'artifacts',
+  // 产物 Tab 与弹层复用同一套渲染：target 决定写进哪里。
+  // null = 弹层（#artifacts-body），否则写进传入的容器（#docs-body）。
+  target: null,
+};
+
+function panelBox() {
+  return PANEL.target || el.artifactsBody;
+}
 
 /** 打开浏览面板的某一段：产物 / 桌面文件 / 邮件，共用同一个弹层。 */
 function openPanel(tab) {
+  PANEL.target = null;          // 弹层永远写自己的容器
   el.artifacts.classList.remove('hidden');
   PANEL.tab = tab;
   if (el.tabArtifacts) el.tabArtifacts.classList.toggle('active', tab === 'artifacts');
@@ -1793,7 +1937,8 @@ function fileRow(iconSvg, title, meta, onClick) {
 }
 
 function renderFilesList() {
-  el.artifactsBody.innerHTML = '';
+  const box = panelBox();
+  box.innerHTML = '';
   const wrap = document.createElement('div');
   wrap.className = 'art-list';
 
@@ -1815,7 +1960,7 @@ function renderFilesList() {
     note.textContent = FILES.loading ? t('preview.loading')
       : FILES.loaded ? t('files.empty') : t('files.failed');
     wrap.appendChild(note);
-    el.artifactsBody.appendChild(wrap);
+    box.appendChild(wrap);
     return;
   }
 
@@ -1833,7 +1978,7 @@ function renderFilesList() {
     note.textContent = t('files.truncated');
     wrap.appendChild(note);
   }
-  el.artifactsBody.appendChild(wrap);
+  box.appendChild(wrap);
 }
 
 /* ============================================================
@@ -1875,7 +2020,8 @@ async function loadMail() {
 }
 
 function renderMailList() {
-  el.artifactsBody.innerHTML = '';
+  const box = panelBox();
+  box.innerHTML = '';
   const wrap = document.createElement('div');
   wrap.className = 'art-list';
 
@@ -1887,7 +2033,7 @@ function renderMailList() {
       : MAIL.error ? t('mail.failed')
       : t('mail.empty');
     wrap.appendChild(note);
-    el.artifactsBody.appendChild(wrap);
+    box.appendChild(wrap);
     return;
   }
 
@@ -1920,7 +2066,7 @@ function renderMailList() {
     wrap.appendChild(row);
   });
 
-  el.artifactsBody.appendChild(wrap);
+  box.appendChild(wrap);
 }
 
 async function openMail(uid) {
@@ -2178,11 +2324,13 @@ function enterApp() {
   el.gate.classList.add('hidden');
   if (el.pair) el.pair.classList.add('hidden');
   el.app.classList.remove('hidden');
-  if (el.offline) el.offline.classList.toggle('hidden', !runtime.offline);
+  updateConnUI(runtime.conn.snapshot());
+  setView(runtime.view || 'home');
   syncSendState();
   // 显示后再量高度：隐藏状态下 scrollHeight 为 0，会让输入框初始高度算错
   autoGrow();
   if (runtime.history.length) scrollToBottom(false);
+  if (runtime.binding) refreshHome(false);
 }
 
 /** 401：绑定失效（被吊销 / 桌面端重装）。清掉绑定进配对页，绝不停在空白页。 */
@@ -2492,6 +2640,505 @@ async function scanTick() {
 }
 
 /* ============================================================
+ * 视图路由（5 Tab）
+ *
+ * 单页五视图：首页 / 自选 / 对话 / 产物 / 我的。
+ * 切视图不销毁 DOM —— 对话列表、草稿、任务进度全部保留，
+ * 这也是「数据 → 对话」闭环能做到一键带上下文的前提。
+ * ============================================================ */
+
+const VIEWS = ['home', 'watch', 'chat', 'docs', 'me'];
+
+function setView(name, opts = {}) {
+  const next = VIEWS.includes(name) ? name : 'home';
+  runtime.view = next;
+  document.querySelectorAll('.view').forEach((node) => {
+    node.classList.toggle('active', node.dataset.view === next);
+  });
+  document.querySelectorAll('#tabbar button[data-view]').forEach((btn) => {
+    const on = btn.dataset.view === next;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  if (next === 'home' || next === 'watch') refreshHome(false);
+  else if (next === 'docs') renderDocsTab(false);
+  else if (next === 'me') renderMe();
+  else if (next === 'chat') {
+    if (runtime.history.length && !opts.keepScroll) scrollToBottom(false);
+    // 显示后再量高度：隐藏状态下 scrollHeight 为 0
+    setTimeout(autoGrow, 0);
+  }
+}
+
+/* ============================================================
+ * 连接态 → 界面
+ * ============================================================ */
+
+const CONN_LABEL = {
+  [CONN.CONNECTING]: 'conn.connecting',
+  [CONN.DIRECT]: 'conn.direct',
+  [CONN.RELAY]: 'conn.relay',
+  [CONN.DEGRADED]: 'conn.degraded',
+  [CONN.OFFLINE]: 'conn.offline',
+};
+
+function shortId(id) {
+  const s = String(id || '');
+  if (!s) return '';
+  return s.length > 10 ? `…${s.slice(-8)}` : s;
+}
+
+function timeAgo(ts) {
+  const diff = Math.max(0, Date.now() - Number(ts || 0));
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return t('conn.checked');
+  return t('conn.minutesAgo', { n: min });
+}
+
+function updateConnUI(snap) {
+  runtime.online = isOnlineState(snap.state);
+  if (el.connStrip) el.connStrip.dataset.state = snap.state;
+  if (el.connLabel) el.connLabel.textContent = t(CONN_LABEL[snap.state] || 'conn.connecting');
+  if (el.connRoute) {
+    if (snap.state === CONN.OFFLINE) {
+      el.connRoute.textContent = t('conn.offlineHint');
+    } else if (snap.via) {
+      // 没有 RTT（例如同源兼容路径的 0ms）也要说清走的是哪条路，
+      // 否则右侧只剩一个箭头，用户看不出「连的是桌面端还是中继」
+      const route = t(`conn.route.${snap.via}`);
+      el.connRoute.textContent = snap.latency
+        ? `${route} · ${t('conn.latency', { ms: snap.latency })}`
+        : route;
+    } else {
+      el.connRoute.textContent = '';
+    }
+  }
+  if (el.diagRoute) el.diagRoute.textContent = snap.via ? t(`conn.route.${snap.via}`) : t('conn.route.none');
+  if (el.diagLatency) el.diagLatency.textContent = snap.latency ? t('conn.latency', { ms: snap.latency }) : '—';
+  if (el.diagSync) el.diagSync.textContent = snap.lastSync ? timeAgo(snap.lastSync) : t('conn.never');
+  if (el.diagInstance) el.diagInstance.textContent = shortId(snap.instanceId) || '—';
+  // 同源部署时 base 是空串：直接显示「—」等于什么也没说，补上页面自己的源
+  if (el.diagBase) el.diagBase.textContent = snap.base || location.origin;
+  if (el.meConnVal) el.meConnVal.textContent = t(CONN_LABEL[snap.state] || 'conn.connecting');
+  if (el.meConnSub) el.meConnSub.textContent = snap.base || t('me.connDesc');
+  syncSendState();
+}
+
+function toggleConnPanel(force) {
+  if (!el.connPanel) return;
+  const open = force === undefined ? el.connPanel.classList.contains('hidden') : force;
+  el.connPanel.classList.toggle('hidden', !open);
+  if (el.connStrip) el.connStrip.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+/* ============================================================
+ * 首页 / 自选
+ * ============================================================ */
+
+function fmtNum(n, digits = 2) {
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return '—';
+  return Number(n).toFixed(digits);
+}
+
+function fmtPct(n) {
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return '—';
+  const v = Number(n);
+  return `${v > 0 ? '+' : ''}${v.toFixed(2)}%`;
+}
+
+function toneOf(n) {
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return 'flat';
+  return Number(n) > 0 ? 'up' : Number(n) < 0 ? 'down' : 'flat';
+}
+
+function bandName(idx) {
+  return t(`band.${Math.min(6, Math.max(0, idx))}`);
+}
+
+/** 七档条：只点亮当前档，其余留轨道色（不插值，避免看起来像连续量） */
+function renderBands(node, idx) {
+  if (!node) return;
+  node.innerHTML = '';
+  for (let i = 0; i < 7; i += 1) {
+    const seg = document.createElement('i');
+    seg.className = `b${i}${i === idx ? ' on' : ''}`;
+    node.appendChild(seg);
+  }
+}
+
+function node(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined && text !== null) n.textContent = text;
+  return n;
+}
+
+function emptyBox(title, hint) {
+  const box = node('div', 'empty-box');
+  if (title) box.appendChild(node('b', '', title));
+  if (hint) box.appendChild(node('span', '', hint));
+  return box;
+}
+
+async function refreshHome(force) {
+  // 未配对但同源（管理员 cookie 旧路径）也要能取数：基址为空时 apiFetch 走同源
+  if (!el.app || el.app.classList.contains('hidden')) return;
+  if (runtime.ovStatus === 'loading') return;
+  const snap = readSnapshot((runtime.binding && runtime.binding.instance_id) || '');
+  if (snap && !runtime.ov) {
+    // 先上快照，避免首屏空着等网络
+    runtime.ov = snap.data;
+    runtime.ovAt = snap.at;
+    runtime.ovStale = true;
+  }
+  runtime.ovStatus = 'loading';
+  renderHome();
+  renderWatch();
+  try {
+    const out = await loadOverview((path, init) => apiFetch(path, init), {
+      instanceId: (runtime.binding && runtime.binding.instance_id) || '',
+      // 断连时绕开 TTL：宁可多探一次也拿快照并标上「离线快照 · N 分钟前」，
+      // 不能让 45 秒内的旧缓存冒充刚取到的数据
+      force: !!force || isOffline(),
+    });
+    runtime.ov = out.data || runtime.ov;
+    runtime.ovAt = out.at || runtime.ovAt;
+    runtime.ovError = out.error || '';
+    runtime.ovStale = !!out.stale;
+    if (out.ok) runtime.conn.markSynced();
+  } catch (_) {
+    runtime.ovError = 'network';
+  } finally {
+    runtime.ovStatus = 'done';
+    renderHome();
+    renderWatch();
+  }
+}
+
+function renderResearch() {
+  if (!el.homeResearch) return;
+  const ov = runtime.ov;
+  el.homeResearch.innerHTML = '';
+    const head = node('div', 'card-head');
+    head.appendChild(node('span', 'ct', t('home.research')));
+    if (ov && ov.research && ov.research.derived) {
+      head.appendChild(node('span', 'badge', t('stock.derived')));
+    }
+    el.homeResearch.appendChild(head);
+
+    if (runtime.ovError === 'bff_missing') {
+      el.homeResearch.appendChild(node('h2', '', t('home.bffMissing')));
+      el.homeResearch.appendChild(node('p', 'rsub', t('home.bffMissingHint')));
+      const act = node('button', 'btn-sm', t('home.retry'));
+      act.style.maxWidth = '140px';
+      act.addEventListener('click', () => refreshHome(true));
+      el.homeResearch.appendChild(act);
+      return;
+    }
+
+    if (!ov || !ov.research) {
+      if (runtime.ovStatus === 'loading') {
+        el.homeResearch.appendChild(node('h2', 'skel skel-line', ' '));
+        el.homeResearch.appendChild(node('p', 'rsub skel skel-line', ' '));
+        return;
+      }
+      el.homeResearch.appendChild(node('h2', '', t('home.researchEmpty')));
+      const run = node('button', 'btn-sm primary', t('home.runResearch'));
+      run.style.maxWidth = '170px';
+      run.addEventListener('click', () => {
+        askAthena(t('home.runResearch'));
+      });
+      el.homeResearch.appendChild(run);
+      return;
+    }
+
+    const r = ov.research;
+    el.homeResearch.appendChild(node('h2', '', r.title || t('home.researchEmpty')));
+    if (r.headline) el.homeResearch.appendChild(node('p', 'rsub', r.headline));
+
+    if (r.score !== null && r.score !== undefined) {
+      const meta = node('div', 'stock-band-row');
+      meta.appendChild(node('span', '', `${t('stock.band')} · ${bandName(bandIndex(r.score))}`));
+      meta.appendChild(node('span', '', r.confidence !== null ? t('stock.confidence', { n: Math.round(r.confidence) }) : ''));
+      el.homeResearch.appendChild(meta);
+      const bars = node('div', 'bands');
+      renderBands(bars, bandIndex(r.score));
+      el.homeResearch.appendChild(bars);
+    }
+
+    if (r.drivers && r.drivers.length) {
+      const grid = node('div', 'drivers');
+      r.drivers.forEach((d) => {
+        const cell = node('div', 'driver');
+        cell.appendChild(node('div', 'dl', d.label));
+        const v = node('div', `dv ${d.tone === 'down' ? 'down' : d.tone === 'up' ? 'up' : ''}`,
+          d.value === null ? '—' : String(d.value));
+        cell.appendChild(v);
+        grid.appendChild(cell);
+      });
+      el.homeResearch.appendChild(grid);
+    }
+
+  if (r.job && r.job.state) {
+    const p = node('div', 'prog-wrap');
+    p.appendChild(node('div', 'wmeta', `${r.job.title || ''} · ${r.job.state}`));
+    el.homeResearch.appendChild(p);
+  }
+}
+
+function renderHome() {
+  if (!el.homeHello) return;
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'home.morning' : hour < 18 ? 'home.afternoon' : 'home.evening';
+  el.homeHello.textContent = t(greet);
+
+  const ov = runtime.ov;
+  const asOf = ov && ov.asOf ? ov.asOf : (runtime.ovAt ? new Date(runtime.ovAt).toLocaleTimeString() : '');
+  if (el.homeAsof) {
+    if (runtime.ovStale && runtime.ovAt) {
+      el.homeAsof.textContent = t('home.offlineSnapshot', { time: timeAgo(runtime.ovAt) });
+    } else {
+      el.homeAsof.textContent = asOf ? t('home.asof', { time: asOf }) : '';
+    }
+  }
+
+  // 指数
+  if (el.homeIndices) {
+    el.homeIndices.innerHTML = '';
+    const indices = (ov && ov.indices) || [];
+    if (!indices.length) {
+      for (let i = 0; i < 3; i += 1) {
+        const box = node('div', 'idx-card');
+        box.appendChild(node('div', 'iname skel skel-line'));
+        box.appendChild(node('div', 'ival skel', ' '));
+        el.homeIndices.appendChild(box);
+      }
+    } else {
+      indices.forEach((row) => {
+        const box = node('div', 'idx-card');
+        box.appendChild(node('div', 'iname', row.name || row.code || ''));
+        box.appendChild(node('div', 'ival', fmtNum(row.last, 2)));
+        box.appendChild(node('div', `ichg ${toneOf(row.chg)}`, fmtPct(row.chg)));
+        el.homeIndices.appendChild(box);
+      });
+    }
+  }
+
+  // 今日研判
+  renderResearch();
+
+  // 未读
+  if (el.homeUnread) {
+    const unread = (ov && ov.unread) || { mail: 0, artifacts: 0 };
+    const has = unread.mail > 0 || unread.artifacts > 0;
+    el.homeUnread.classList.toggle('hidden', !has);
+    if (has && el.homeUnreadText) {
+      // 英文的「1 个新产物」不能写成 "1 new artifacts"，单数单独一支文案
+      const one = unread.artifacts === 1;
+      el.homeUnreadText.textContent = unread.mail && unread.artifacts
+        ? t(one ? 'home.unreadBoth1' : 'home.unreadBoth', { m: unread.mail, n: unread.artifacts })
+        : unread.mail
+          ? t('home.unreadMail', { n: unread.mail })
+          : t(one ? 'home.unreadDocs1' : 'home.unreadDocs', { n: unread.artifacts });
+    }
+  }
+
+  // 首页自选（前 3 条）
+  if (el.homeWatch) {
+    el.homeWatch.innerHTML = '';
+    const rows = (ov && ov.watchlist) || [];
+    if (!rows.length) {
+      el.homeWatch.appendChild(emptyBox('', runtime.ovStatus === 'loading' ? t('home.loading') : t('home.emptyWatch')));
+    } else {
+      rows.slice(0, 3).forEach((row) => el.homeWatch.appendChild(watchRow(row)));
+    }
+  }
+}
+
+function renderWatch() {
+  if (!el.watchList) return;
+  el.watchList.innerHTML = '';
+  const ov = runtime.ov;
+  const rows = (ov && ov.watchlist) || [];
+  if (el.watchAsOf) {
+    el.watchAsOf.textContent = runtime.ovStale && runtime.ovAt
+      ? t('home.offlineSnapshot', { time: timeAgo(runtime.ovAt) })
+      : (ov && ov.asOf ? t('home.asof', { time: ov.asOf }) : '');
+  }
+  if (!rows.length) {
+    el.watchList.appendChild(emptyBox(
+      runtime.ovStatus === 'loading' ? '' : t('watch.empty'),
+      runtime.ovStatus === 'loading' ? t('home.loading') : t('watch.emptyHint'),
+    ));
+    return;
+  }
+  rows.forEach((row) => el.watchList.appendChild(watchRow(row)));
+}
+
+function watchRow(row) {
+  const btn = node('button', 'wrow');
+  btn.type = 'button';
+
+  const left = node('div', '');
+  left.style.minWidth = '0';
+  left.appendChild(node('div', 'wname', row.name || row.code || ''));
+  left.appendChild(node('div', 'wcode', row.code || ''));
+  if (row.derived) left.appendChild(node('div', 'wmeta', t('watch.derived')));
+  btn.appendChild(left);
+
+  const right = node('div', 'wcol');
+  right.appendChild(node('div', `wchg ${toneOf(row.chg)}`, fmtPct(row.chg)));
+  if (row.score !== null && row.score !== undefined) {
+    const wrap = node('div', 'wbands');
+    const bars = node('div', 'bands');
+    renderBands(bars, bandIndex(row.score));
+    wrap.appendChild(bars);
+    // 列表里只留「条 + 数字」：档位名进详情页，英文变长也不会把行撑破
+    if (row.confidence !== null && row.confidence !== undefined) {
+      wrap.appendChild(node('span', 'wconf', `${Math.round(row.confidence)}%`));
+    }
+    right.appendChild(wrap);
+  }
+  btn.appendChild(right);
+
+  btn.addEventListener('click', () => openStock(row));
+  return btn;
+}
+
+/* ---------------- 个股详情 ---------------- */
+
+function openStock(row) {
+  runtime.stock = row;
+  if (!el.stockSheet) return;
+  el.stockName.textContent = row.name || row.code || '';
+  el.stockCode.textContent = row.code || '';
+  el.stockPrice.textContent = fmtNum(row.last, 2);
+  el.stockChg.textContent = fmtPct(row.chg);
+  el.stockChg.className = toneOf(row.chg);
+
+  const idx = row.score !== null && row.score !== undefined ? bandIndex(row.score) : null;
+  el.stockBandName.textContent = idx === null ? '—' : bandName(idx);
+  el.stockConf.textContent = row.confidence !== null && row.confidence !== undefined
+    ? t('stock.confidence', { n: Math.round(row.confidence) }) : '';
+  renderBands(el.stockBands, idx === null ? -1 : idx);
+
+  el.stockMetrics.innerHTML = '';
+  const metrics = row.metrics || {};
+  Object.keys(metrics).slice(0, 4).forEach((key) => {
+    const cell = node('div', 'met');
+    cell.appendChild(node('span', '', key));
+    const v = metrics[key];
+    cell.appendChild(node('b', '', v === null || v === undefined ? '—' : String(v)));
+    el.stockMetrics.appendChild(cell);
+  });
+  if (!el.stockMetrics.children.length) el.stockMetrics.classList.add('hidden');
+  else el.stockMetrics.classList.remove('hidden');
+
+  el.stockDrivers.classList.toggle('hidden', !(row.drivers && row.drivers.length));
+  el.stockDrivers.innerHTML = '';
+  if (row.drivers && row.drivers.length) {
+    el.stockDrivers.appendChild(node('div', 'card-head')).appendChild(node('span', 'ct', t('stock.drivers')));
+    const grid = node('div', 'drivers');
+    row.drivers.forEach((d) => {
+      const label = typeof d === 'string' ? d : (d.label || d.name || '');
+      const cell = node('div', 'driver');
+      cell.appendChild(node('div', 'dl', label));
+      grid.appendChild(cell);
+    });
+    el.stockDrivers.appendChild(grid);
+  }
+
+  el.stockSheet.classList.add('open');
+}
+
+function closeStock() {
+  runtime.stock = null;
+  if (el.stockSheet) el.stockSheet.classList.remove('open');
+}
+
+/* ---------------- 数据 → 对话 ---------------- */
+
+function askAthena(text) {
+  closeStock();
+  setView('chat');
+  el.input.value = text;
+  autoGrow();
+  syncSendState();
+  el.input.focus();
+}
+
+/* ============================================================
+ * 产物 Tab
+ * ============================================================ */
+
+function setDocsTab(tab) {
+  PANEL.tab = tab;
+  document.querySelectorAll('#docs-tabs .docs-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.docs === tab);
+  });
+  renderDocsTab(true);
+}
+
+function renderDocsTab(force) {
+  if (!el.docsBody) return;
+  const tab = PANEL.tab || 'artifacts';
+  PANEL.target = el.docsBody;
+  if (tab === 'artifacts') {
+    renderArtifactList();
+    if (force || !ARTIFACTS.loaded) {
+      fetchArtifacts().then((items) => {
+        if (items) items.forEach((it) => ARTIFACTS.seen.add(it.id));
+        if (PANEL.target === el.docsBody) renderArtifactList();
+      });
+    }
+  } else if (tab === 'files') {
+    if (force || !FILES.loaded) loadFiles(FILES.dir);
+    else renderFilesList();
+  } else if (force || !MAIL.loaded) {
+    loadMail();
+  } else {
+    renderMailList();
+  }
+}
+
+/* ============================================================
+ * 我的（设置中心）
+ * ============================================================ */
+
+function renderMe() {
+  const brand = runtime.brand || {};
+  const name = brand.short_name || brand.name || '';
+  if (el.meName) el.meName.textContent = name;
+  if (el.meAvatar) el.meAvatar.textContent = (name || '·').slice(0, 1).toUpperCase();
+  if (el.meSub) {
+    const dev = (runtime.binding && runtime.binding.device_name) || '';
+    const iid = shortId(runtime.binding && runtime.binding.instance_id);
+    el.meSub.textContent = dev && iid
+      ? `${t('me.device', { name: dev })} · ${t('me.bound', { id: iid })}`
+      : (dev || '');
+  }
+  if (el.meVersion) el.meVersion.textContent = t('me.version', { v: APP_VERSION });
+  if (el.meVoiceVal) el.meVoiceVal.textContent = ASR.ready ? t('me.voiceReady') : t('me.voiceMissing');
+  syncThemeSeg();
+  syncLangSeg();
+}
+
+function syncThemeSeg() {
+  if (!el.themeSeg) return;
+  const mode = themeMode();
+  el.themeSeg.querySelectorAll('button[data-theme-mode]').forEach((btn) => {
+    btn.classList.toggle('on', btn.dataset.themeMode === mode);
+  });
+}
+
+function syncLangSeg() {
+  if (!el.langSeg) return;
+  el.langSeg.querySelectorAll('button[data-lang]').forEach((btn) => {
+    btn.classList.toggle('on', btn.dataset.lang === runtime.locale);
+  });
+}
+
+/* ============================================================
  * 交互绑定
  * ============================================================ */
 
@@ -2501,20 +3148,92 @@ function autoGrow() {
   node.style.height = `${Math.min(node.scrollHeight, window.innerHeight * 0.34)}px`;
 }
 
-function openSheet() {
-  el.sheet.classList.remove('hidden');
-  el.backdrop.classList.remove('hidden');
-  el.btnMenu.setAttribute('aria-expanded', 'true');
-}
-
-function closeSheet() {
-  el.sheet.classList.add('hidden');
-  el.backdrop.classList.add('hidden');
-  el.btnMenu.setAttribute('aria-expanded', 'false');
-}
-
 function bindUI() {
-  if (el.offlineRetry) el.offlineRetry.addEventListener('click', retryRoute);
+  // ---- 5 Tab ----
+  if (el.tabbar) {
+    el.tabbar.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-view]');
+      if (btn) setView(btn.dataset.view);
+    });
+  }
+  const btnMe = $('btn-me');
+  if (btnMe) btnMe.addEventListener('click', () => setView('me'));
+
+  // ---- 连接态 ----
+  if (el.connStrip) el.connStrip.addEventListener('click', () => toggleConnPanel());
+  if (el.connClose) el.connClose.addEventListener('click', () => toggleConnPanel(false));
+  if (el.connRetry) el.connRetry.addEventListener('click', () => retryConnection());
+  document.addEventListener('click', (e) => {
+    if (!el.connPanel || el.connPanel.classList.contains('hidden')) return;
+    if (el.connPanel.contains(e.target) || el.connStrip.contains(e.target)) return;
+    toggleConnPanel(false);
+  });
+
+  // ---- 主题 / 语言 ----
+  if (el.themeSeg) {
+    el.themeSeg.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-theme-mode]');
+      if (!btn) return;
+      applyTheme(btn.dataset.themeMode);
+      syncThemeSeg();
+      notify(t('me.themeChanged'));
+    });
+  }
+  onThemeChange(() => { syncThemeSeg(); renderBandsAll(); });
+  if (el.langSeg) {
+    el.langSeg.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-lang]');
+      if (btn) setLocale(btn.dataset.lang);
+    });
+  }
+
+  // ---- 产物三段 ----
+  const docsTabs = $('docs-tabs');
+  if (docsTabs) {
+    docsTabs.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-docs]');
+      if (btn) setDocsTab(btn.dataset.docs);
+    });
+  }
+
+  // ---- 我的 ----
+  const meConn = $('me-conn');
+  if (meConn) meConn.addEventListener('click', () => { setView('home'); toggleConnPanel(true); });
+  const meVoice = $('me-voice');
+  if (meVoice) {
+    meVoice.addEventListener('click', () => {
+      if (!ASR.ready) { notify(t('voice.loading')); return; }
+      setView('chat');
+      toggleMic();
+    });
+  }
+  const meReload = $('me-reload');
+  if (meReload) meReload.addEventListener('click', () => location.reload());
+  const meAbout = $('me-about');
+  if (meAbout) {
+    meAbout.addEventListener('click', () => {
+      window.alert(t('notice.about', {
+        name: runtime.brand.name || runtime.brand.short_name || '',
+        version: APP_VERSION,
+      }));
+    });
+  }
+  const homeUnread = el.homeUnread;
+  if (homeUnread) homeUnread.addEventListener('click', () => setDocsTab('mail'));
+  const homeWatchMore = $('home-watch-more');
+  if (homeWatchMore) homeWatchMore.addEventListener('click', () => setView('watch'));
+
+  // ---- 个股详情 ----
+  if (el.stockClose) el.stockClose.addEventListener('click', closeStock);
+  if (el.stockAsk) {
+    el.stockAsk.addEventListener('click', () => {
+      const row = runtime.stock;
+      if (!row) return;
+      askAthena(t('stock.askPrompt', { name: row.name || row.code || '', code: row.code || '' }));
+    });
+  }
+
+  // ---- 对话 ----
   el.composer.addEventListener('submit', (e) => {
     e.preventDefault();
     submit();
@@ -2552,59 +3271,27 @@ function bindUI() {
   dic.done.addEventListener('click', finishDictation);
   dic.cancel.addEventListener('click', cancelDictation);
 
-  el.btnMenu.addEventListener('click', () => {
-    el.sheet.classList.contains('hidden') ? openSheet() : closeSheet();
-  });
-  el.backdrop.addEventListener('click', closeSheet);
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (el.stockSheet && el.stockSheet.classList.contains('open')) { closeStock(); return; }
+    if (el.connPanel && !el.connPanel.classList.contains('hidden')) { toggleConnPanel(false); return; }
     if (!el.preview.classList.contains('hidden')) { closePreview(); return; }
     if (!el.artifacts.classList.contains('hidden')) { closeArtifacts(); return; }
-    closeSheet();
   });
 
   $('btn-new').addEventListener('click', () => {
-    closeSheet();
-    if (!runtime.history.length) return;
+    if (!runtime.history.length) { setView('chat'); return; }
     if (!window.confirm(t('notice.newChatConfirm'))) return;
     runtime.history = [];
     saveHistory(true);
     renderThread();
-    showError(t('notice.newChatDone'));
-    setTimeout(hideError, 1600);
-  });
-
-  $('btn-about').addEventListener('click', () => {
-    closeSheet();
-    window.alert(t('notice.about', {
-      name: runtime.brand.name || runtime.brand.short_name || '',
-      version: APP_VERSION,
-    }));
-  });
-
-  $('btn-artifacts').addEventListener('click', () => {
-    closeSheet();
-    openPanel('artifacts');
-  });
-
-  $('btn-files').addEventListener('click', () => {
-    closeSheet();
-    openPanel('files');
-  });
-
-  $('btn-mail').addEventListener('click', () => {
-    closeSheet();
-    openPanel('mail');
+    setView('chat');
+    notify(t('notice.newChatDone'));
   });
 
   if (el.tabArtifacts) el.tabArtifacts.addEventListener('click', () => openPanel('artifacts'));
   if (el.tabFiles) el.tabFiles.addEventListener('click', () => openPanel('files'));
   if (el.tabMail) el.tabMail.addEventListener('click', () => openPanel('mail'));
-
-  $('btn-reload').addEventListener('click', () => {
-    closeSheet();
-    location.reload();
-  });
 
   if (el.pairForm) el.pairForm.addEventListener('submit', submitPair);
   if (el.pairScan) el.pairScan.addEventListener('click', openScan);
@@ -2617,19 +3304,31 @@ function bindUI() {
 
   $('gate-login').setAttribute('href', API.login);
 
-  window.addEventListener('online', () => el.offline.classList.add('hidden'));
-  window.addEventListener('offline', () => el.offline.classList.remove('hidden'));
+  // 手机自身断网：与「连不上桌面」区分开，原因写进诊断卡
+  window.addEventListener('online', () => {
+    if (runtime.binding) retryConnection();
+  });
+  window.addEventListener('offline', () => {
+    runtime.conn.transition(CONN.OFFLINE, { reason: 'device_offline' });
+  });
 
   // 页面被切走时立刻落盘，避免移动端回收进程丢上下文
   window.addEventListener('pagehide', () => saveHistory(true));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') saveHistory(true);
+    // 回到前台重探一次：手机切网（Wi-Fi ↔ 4G）后基址可能变了
+    else if (runtime.binding && document.visibilityState === 'visible') refreshHome(false);
   });
 
-  if (!navigator.onLine) el.offline.classList.remove('hidden');
-
   // http 下浏览器不注册 SW，用户会以为「添加到主屏幕」坏了。说清楚原因，别让人猜。
-  if (!window.isSecureContext) el.insecure.classList.remove('hidden');
+  if (!window.isSecureContext && el.insecure) el.insecure.classList.remove('hidden');
+}
+
+/** 主题切换后 canvas/条带需要重绘（颜色来自 CSS 变量） */
+function renderBandsAll() {
+  renderHome();
+  renderWatch();
+  if (runtime.stock) openStock(runtime.stock);
 }
 
 /* ============================================================
@@ -2651,11 +3350,18 @@ function registerSW() {
  * ============================================================ */
 
 async function boot() {
+  // 主题要最先就位：内联脚本已经写过一次，这里接管系统配色变化
+  initTheme();
   await initI18n();
   runtime.brand = await loadBrand(runtime.locale);
   applyI18n();
   applyBrand();
   setupPurchaseEntry();
+
+  // 先绑 UI，再订阅连接态：横幅/发送键/诊断卡都要能收到第一帧状态
+  bindUI();
+  runtime.conn.subscribe((snap) => updateConnUI(snap));
+  renderMe();
 
   // 先定绑定，再读历史：历史键依赖 instance_id
   runtime.binding = loadBinding();
@@ -2663,9 +3369,8 @@ async function boot() {
   if (runtime.binding) {
     // 先定「打哪台机器」：直连 → 中继。两条都不通只是网络问题，
     // 不能当鉴权失败处理（那会把用户逼去重新配对，白折腾）
-    const route = await resolveBase(runtime.binding);
+    const route = await detectRoute();
     if (route.ok) {
-      runtime.binding = persistRoute(runtime.binding, route);
       const hs = await handshake(runtime.binding, {
         challenge: apiUrl(API.authChallenge),
         verify: apiUrl(API.authVerify),
@@ -2679,18 +3384,18 @@ async function boot() {
         runtime.binding = null;
         rebindRequired = true;
       }
-    } else {
-      runtime.offline = true;      // 家里那台机器现在够不着
     }
   }
 
   runtime.history = loadHistory();
   renderThread();
-  bindUI();
   syncSendState();
   registerSW();
   initAsr();          // 异步探测语音资源，ready 才显示麦克风
   primeArtifacts();   // 历史产物标记为已见，避免被当成「本轮新生成」
+  renderHome();
+  renderWatch();
+  renderDocsTab(false);
 
   if (rebindRequired) {
     await setupPairing();
@@ -2706,6 +3411,10 @@ async function boot() {
   // 未绑定：管理员 cookie 仍有效就走旧路径（兼容一个版本），否则要求配对
   const legacy = await checkAuth();
   if (legacy) {
+    // 同源直连：没有绑定记录，但页面本身就在桌面端的服务里
+    runtime.conn.transition(CONN.DIRECT, {
+      via: 'direct', base: location.origin, latency: 0, reason: 'same_origin',
+    });
     enterApp();
     return;
   }
