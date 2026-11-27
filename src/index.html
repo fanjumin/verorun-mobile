@@ -211,6 +211,26 @@
             <div class="hh-title" data-i18n="watch.title"></div>
             <div class="hh-sub" id="watch-asof"></div>
           </div>
+          <div class="wl-search">
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.6" aria-hidden="true">
+              <circle cx="8.5" cy="8.5" r="5.5"></circle>
+              <path d="M13 13l4 4"></path>
+            </svg>
+            <input id="watch-q" type="search" autocomplete="off" spellcheck="false"
+                   data-i18n-placeholder="watch.searchPh">
+          </div>
+          <!-- 筛选口径 = 七档分组（±0.10 / ±0.33 / ±0.67），不是另算一套 -->
+          <div class="wl-filters" id="watch-filters">
+            <button class="on" type="button" data-wf="all"></button>
+            <button type="button" data-wf="up"></button>
+            <button type="button" data-wf="mid"></button>
+            <button type="button" data-wf="down"></button>
+          </div>
+          <div class="wlhead">
+            <span data-i18n="watch.colPrice"></span>
+            <span data-i18n="watch.colSignal"></span>
+          </div>
           <div class="card" style="padding:4px 12px" id="watch-list"></div>
         </div>
       </section>
@@ -268,6 +288,54 @@
         </form>
       </section>
 
+      <!-- ============ 分析（从首页研判卡进入；不占底部 Tab，保持 5 格） ============ -->
+      <section class="view" id="view-analysis" data-view="analysis">
+        <div class="an-head">
+          <button class="icon-btn" id="analysis-back" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 5l-7 7 7 7"></path>
+            </svg>
+            <span class="sr-only" data-i18n="action.back"></span>
+          </button>
+          <span data-i18n="analysis.title"></span>
+        </div>
+        <div class="vscroll">
+          <div class="an-target">
+            <label class="an-label" for="analysis-symbol" data-i18n="analysis.symbol"></label>
+            <input id="analysis-symbol" maxlength="12" autocomplete="off" spellcheck="false"
+                   inputmode="text" data-i18n-placeholder="analysis.symbolPh">
+          </div>
+
+          <!-- 模式卡只声明「选哪个」，不写死时长或流程；能力在后端 jobs_queue -->
+          <div class="modes" id="analysis-modes">
+            <button class="mode" type="button" data-mode="analyze">
+              <b data-i18n="analysis.mode.analyze"></b>
+              <span data-i18n="analysis.mode.analyzeDesc"></span>
+            </button>
+            <button class="mode" type="button" data-mode="discuss">
+              <b data-i18n="analysis.mode.discuss"></b>
+              <span data-i18n="analysis.mode.discussDesc"></span>
+            </button>
+            <button class="mode" type="button" data-mode="research">
+              <b data-i18n="analysis.mode.research"></b>
+              <span data-i18n="analysis.mode.researchDesc"></span>
+            </button>
+          </div>
+
+          <div class="sec-head"><h2 data-i18n="analysis.running"></h2></div>
+          <div id="analysis-active"></div>
+
+          <div class="sec-head">
+            <h2 data-i18n="analysis.history"></h2>
+            <button class="more" id="analysis-refresh" type="button" data-i18n="analysis.refresh"></button>
+          </div>
+          <div id="analysis-history"></div>
+
+          <p class="note" data-i18n="analysis.note"></p>
+        </div>
+      </section>
+
       <!-- ============ 产物 ============ -->
       <section class="view" id="view-docs" data-view="docs">
         <div class="docs-tabs" id="docs-tabs">
@@ -280,7 +348,7 @@
 
       <!-- ============ 我的（设置中心） ============ -->
       <section class="view" id="view-me" data-view="me">
-        <div class="vscroll">
+        <div class="vscroll" id="me-main">
           <div class="me-acct">
             <div class="me-av" id="me-avatar">•</div>
             <div style="flex:1 1 auto;min-width:0">
@@ -330,14 +398,25 @@
           </div>
 
           <div class="me-group">
+            <button class="me-row tappable" id="me-storage" type="button">
+              <span class="mr-icon">▤</span>
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.storage"></div>
+                <div class="mr-sub" data-i18n="me.storageDesc"></div>
+              </div>
+              <span class="mr-val" id="me-storage-val"></span>
+            </button>
+            <button class="me-row tappable" id="me-about" type="button">
+              <span class="mr-icon">i</span>
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.diagnostics"></div>
+                <div class="mr-sub" data-i18n="me.diagnosticsDesc"></div>
+              </div>
+              <span class="mr-val" id="me-version"></span>
+            </button>
             <button class="me-row tappable" id="me-reload" type="button">
               <span class="mr-icon">↻</span>
               <div class="mr-body"><div class="mr-title" data-i18n="menu.reload"></div></div>
-            </button>
-            <button class="me-row tappable" id="me-about" type="button">
-              <span class="mr-icon">v</span>
-              <div class="mr-body"><div class="mr-title" data-i18n="me.about"></div></div>
-              <span class="mr-val" id="me-version"></span>
             </button>
             <a class="me-row tappable" id="me-logout" href="/admin/logout">
               <span class="mr-icon">⎋</span>
@@ -346,6 +425,74 @@
           </div>
 
           <p class="me-foot" data-i18n="me.foot"></p>
+        </div>
+
+        <!-- 二级页：存储与缓存。只清本机可重建的数据，凭据与私钥不在范围 -->
+        <div class="vscroll hidden" id="me-page-storage">
+          <button class="me-back" id="me-storage-back" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 5l-7 7 7 7"></path>
+            </svg>
+            <span data-i18n="me.storage"></span>
+          </button>
+          <div class="me-group">
+            <div class="me-row">
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.storageHistory"></div>
+                <div class="mr-sub" id="st-history-sub"></div>
+              </div>
+              <button class="btn-sm" id="st-history-clear" type="button"
+                      data-i18n="me.clear"></button>
+            </div>
+            <div class="me-row">
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.storageSnapshot"></div>
+                <div class="mr-sub" id="st-snap-sub"></div>
+              </div>
+              <button class="btn-sm" id="st-snap-clear" type="button"
+                      data-i18n="me.clear"></button>
+            </div>
+            <div class="me-row">
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.storagePrefs"></div>
+                <div class="mr-sub" id="st-prefs-sub"></div>
+              </div>
+            </div>
+          </div>
+          <p class="note" data-i18n="me.storageNote"></p>
+        </div>
+
+        <!-- 二级页：关于与诊断 -->
+        <div class="vscroll hidden" id="me-page-diag">
+          <button class="me-back" id="me-diag-back" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 5l-7 7 7 7"></path>
+            </svg>
+            <span data-i18n="me.diagnostics"></span>
+          </button>
+          <div class="me-group">
+            <div class="me-row">
+              <div class="mr-body"><div class="mr-title" data-i18n="me.appVersion"></div></div>
+              <span class="mr-val" id="dg-version"></span>
+            </div>
+            <div class="me-row">
+              <div class="mr-body"><div class="mr-title" data-i18n="me.instance"></div></div>
+              <span class="mr-val" id="dg-instance"></span>
+            </div>
+            <div class="me-row">
+              <div class="mr-body"><div class="mr-title" data-i18n="me.conn"></div></div>
+              <span class="mr-val" id="dg-conn"></span>
+            </div>
+            <div class="me-row">
+              <div class="mr-body"><div class="mr-title" data-i18n="me.dataSource"></div></div>
+              <span class="mr-val" id="dg-datasource"></span>
+            </div>
+          </div>
+          <button class="btn-sm primary me-copy" id="dg-copy" type="button"
+                  data-i18n="me.copyDiag"></button>
+          <p class="note" data-i18n="me.copyDiagNote"></p>
         </div>
       </section>
 

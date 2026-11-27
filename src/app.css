@@ -1837,6 +1837,236 @@ body {
 .stock-actions { display: flex; gap: 8px; margin-top: 14px; }
 .stock-actions .btn-sm { height: 40px; }
 
+/* ---------- 分析页（研判任务） ---------- */
+/* 不复用 .chat-head：那个是 space-between 的小字标题，会把「分析」推到最右 */
+.an-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px var(--gutter) 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+.an-head > span {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.card-head .more {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: var(--font);
+  font-size: 11px;
+  color: var(--brand);
+}
+
+.an-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 2px 12px;
+}
+.an-label {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+#analysis-symbol {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+#analysis-symbol::placeholder { color: var(--text-2); }
+#analysis-symbol:focus { outline: none; border-color: var(--brand); }
+
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 76px;
+  padding: 12px 10px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font);
+  text-align: left;
+}
+.mode b {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.mode span {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.mode:active { background: var(--surface-2); }
+.modes[data-busy] .mode { opacity: .55; pointer-events: none; }
+
+.jrow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.jrow + .jrow { margin-top: 8px; }
+.jmain { flex: 1 1 auto; min-width: 0; }
+.jtitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.jmeta {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+/* 失败原因原样展示：比只写「失败」有用，英文长句也不能撑破行 */
+.jerr {
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+.jstate {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 10.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.jstate.st-running { color: var(--brand); border-color: var(--brand); }
+.jstate.st-done { color: var(--ok); border-color: var(--ok); }
+/* 失败不用 --down：A 股语义里 down 是绿（跌），会被读成「跌了」 */
+.jstate.st-failed { color: var(--warn); border-color: var(--warn); }
+
+/* 英文下三列卡片放不下长词，压一档字号而不是让标题折成四行 */
+html[lang="en-US"] .mode b { font-size: 12px; }
+html[lang="en-US"] .mode span { font-size: 10px; }
+
+/* ---------- 自选：搜索与筛选 ---------- */
+.wl-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  margin: 0 2px 10px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.wl-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+}
+.wl-search input:focus { outline: none; }
+.wl-search input::placeholder { color: var(--text-2); }
+/* Safari 的搜索框自带清除按钮与圆角，统一掉 */
+.wl-search input::-webkit-search-decoration,
+.wl-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+
+.wl-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 2px 12px;
+}
+.wl-filters button {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: var(--font);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.wl-filters button.on {
+  color: var(--brand);
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
+}
+
+.wlhead {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 4px 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+/* ---------- 说明文字（分析页 / 存储页共用） ---------- */
+.note {
+  margin: 14px 2px 10px;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+/* ---------- 我的：二级页 ---------- */
+.me-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 12px 4px 10px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 650;
+}
+.me-back svg { width: 20px; height: 20px; }
+.me-copy {
+  width: 100%;
+  height: 42px;
+  margin-top: 6px;
+}
+/* .btn-sm 默认 flex:1 会撑满整行，在设置行里显得像主操作，误点率高 */
+#me-page-storage .me-row .btn-sm {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 62px;
+  padding: 0 14px;
+}
+
 /* ---------- 无障碍 / 动效偏好 ---------- */
 @media (prefers-reduced-motion: reduce) {
   .conn-panel, .skel { animation: none; }

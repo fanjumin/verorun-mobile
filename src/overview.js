@@ -123,6 +123,28 @@ function writeSnapshot(instanceId, data) {
   }
 }
 
+/** 离线快照的体积与时间（设置页展示用）。没有快照返回 null。 */
+export function snapshotStat(instanceId) {
+  try {
+    const raw = localStorage.getItem(snapshotKey(instanceId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return { bytes: raw.length, at: num(parsed && parsed.at, 0) || 0 };
+  } catch (_) {
+    return null;
+  }
+}
+
+/** 清掉当前实例的离线快照。只动快照键，不碰 binding / 私钥 / 会话历史。 */
+export function clearSnapshot(instanceId) {
+  try {
+    localStorage.removeItem(snapshotKey(instanceId));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
  * 拉首屏数据。
  * @param {(path:string, init?:object)=>Promise<Response>} fetcher

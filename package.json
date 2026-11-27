@@ -1,6 +1,6 @@
 {
   "name": "verorun-mobile",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "VeroRun 移动端（PWA）前端仓 — 零品牌硬编码，构建产物同步进核心仓 admin/static/mobile/",

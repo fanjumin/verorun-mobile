@@ -32,9 +32,9 @@ import {
   initTheme, applyTheme, themeMode, resolvedTheme, setBrandColor, onThemeChange,
 } from './theme.js';
 import { CONN, isOnlineState, resolveRoute, createMachine } from './conn.js';
-import { loadOverview, readSnapshot, bandIndex, normalizeRow } from './overview.js';
+import { loadOverview, readSnapshot, bandIndex, normalizeRow, snapshotStat, clearSnapshot } from './overview.js';
 
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.4.0';
 
 const API = {
   brand: '/m/brand',
@@ -58,6 +58,7 @@ const API = {
   // 下载/预览仍是既有路径（scope 已放行），BFF 不代理二进制。
   documents: '/m/api/documents',
   watchlist: '/m/api/watchlist',
+  jobs: '/m/api/analysis/jobs',
   artifacts: '/m/api/documents',
   artifactText: (id) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/text`,
   artifactPreview: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/preview/${encodeURIComponent(fmt)}`,
@@ -142,6 +143,14 @@ const el = {
   homeWatch: $('home-watch'),
   watchAsOf: $('watch-asof'),
   watchList: $('watch-list'),
+  watchQ: $('watch-q'),
+  watchFilters: $('watch-filters'),
+  analysisBack: $('analysis-back'),
+  analysisSymbol: $('analysis-symbol'),
+  analysisModes: $('analysis-modes'),
+  analysisActive: $('analysis-active'),
+  analysisHistory: $('analysis-history'),
+  analysisRefresh: $('analysis-refresh'),
   docsBody: $('docs-body'),
   meName: $('me-name'),
   meSub: $('me-sub'),
@@ -150,6 +159,19 @@ const el = {
   meConnVal: $('me-conn-val'),
   meVoiceVal: $('me-voice-val'),
   meVersion: $('me-version'),
+  meStorageVal: $('me-storage-val'),
+  mePageStorage: $('me-page-storage'),
+  mePageDiag: $('me-page-diag'),
+  stHistorySub: $('st-history-sub'),
+  stHistoryClear: $('st-history-clear'),
+  stSnapSub: $('st-snap-sub'),
+  stSnapClear: $('st-snap-clear'),
+  stPrefsSub: $('st-prefs-sub'),
+  dgVersion: $('dg-version'),
+  dgInstance: $('dg-instance'),
+  dgConn: $('dg-conn'),
+  dgDatasource: $('dg-datasource'),
+  dgCopy: $('dg-copy'),
   themeSeg: $('theme-seg'),
   langSeg: $('lang-seg'),
   stockSheet: $('stock-sheet'),
@@ -215,6 +237,11 @@ const runtime = {
   ovStale: false,
   watchRows: null,      // /m/api/watchlist 全量（首屏 overview 只带前 3 条）
   watchStatus: 'idle',  // idle | loading | done | missing | error
+  watchFilter: 'all',   // all | up | mid | down
+  watchQuery: '',       // 代码/名称搜索词
+  jobs: null,           // /m/api/analysis/jobs 全量
+  jobsStatus: 'idle',   // idle | loading | done | missing | error
+  submitting: '',       // 正在提交的 mode，用来禁用卡片防连点
   stock: null,          // 当前打开详情的自选行
 };
 
@@ -477,6 +504,7 @@ function repaint() {
   renderThread();
   renderHome();
   renderWatch();
+  renderJobs();
   renderMe();
   renderDocsTab(true);
   updateConnUI(runtime.conn.snapshot());
@@ -2764,7 +2792,7 @@ async function scanTick() {
  * 这也是「数据 → 对话」闭环能做到一键带上下文的前提。
  * ============================================================ */
 
-const VIEWS = ['home', 'watch', 'chat', 'docs', 'me'];
+const VIEWS = ['home', 'watch', 'chat', 'analysis', 'docs', 'me'];
 
 function setView(name, opts = {}) {
   const next = VIEWS.includes(name) ? name : 'home';
@@ -2773,14 +2801,17 @@ function setView(name, opts = {}) {
     node.classList.toggle('active', node.dataset.view === next);
   });
   document.querySelectorAll('#tabbar button[data-view]').forEach((btn) => {
-    const on = btn.dataset.view === next;
+    // 分析页不占 Tab（保持 5 格），归属首页分组：进分析时首页仍高亮，
+    // 否则底部一排全是灰的，看起来像导航坏了。
+    const on = btn.dataset.view === (next === 'analysis' ? 'home' : next);
     btn.classList.toggle('active', on);
     btn.setAttribute('aria-selected', on ? 'true' : 'false');
   });
   if (next === 'home') refreshHome(false);
   else if (next === 'watch') loadWatch();
+  else if (next === 'analysis') loadJobs(opts.force === true);
   else if (next === 'docs') renderDocsTab(false);
-  else if (next === 'me') renderMe();
+  else if (next === 'me') { renderMe(); setMePage('main'); }
   else if (next === 'chat') {
     if (runtime.history.length && !opts.keepScroll) scrollToBottom(false);
     // 显示后再量高度：隐藏状态下 scrollHeight 为 0
@@ -2942,6 +2973,11 @@ function renderResearch() {
     if (ov && ov.research && ov.research.derived) {
       head.appendChild(node('span', 'badge', t('stock.derived')));
     }
+    // 分析页不占 Tab，这里是它的正规入口：研判卡右上角进入。
+    const more = node('button', 'more', t('home.allAnalysis'));
+    more.type = 'button';
+    more.addEventListener('click', () => openAnalysis(''));
+    head.appendChild(more);
     el.homeResearch.appendChild(head);
 
     if (runtime.ovError === 'bff_missing') {
@@ -3073,6 +3109,20 @@ function renderHome() {
   }
 }
 
+/* 筛选口径直接绑七档，不另算一套多空判定：
+ * 0-2 档（≥ +10）看多，3 档（-10 ~ +10）中性，4-6 档（< -10）看空。 */
+const WATCH_FILTERS = {
+  up: (idx) => idx <= 2,
+  mid: (idx) => idx === 3,
+  down: (idx) => idx >= 4,
+};
+
+function watchMatchQuery(row, q) {
+  if (!q) return true;
+  const hay = `${row.name || ''} ${row.code || ''}`.toLowerCase();
+  return hay.includes(q);
+}
+
 function renderWatch() {
   if (!el.watchList) return;
   el.watchList.innerHTML = '';
@@ -3081,19 +3131,55 @@ function renderWatch() {
   // 离线时退回 overview 的 3 条 + 快照标注，比空白好。
   const rows = runtime.watchRows || (ov && ov.watchlist) || [];
   const loading = runtime.watchStatus === 'loading' || runtime.ovStatus === 'loading';
+  const q = runtime.watchQuery.trim().toLowerCase();
+
   if (el.watchAsOf) {
     el.watchAsOf.textContent = runtime.ovStale && runtime.ovAt
       ? t('home.offlineSnapshot', { time: timeAgo(runtime.ovAt) })
       : (ov && ov.asOf ? t('home.asof', { time: ov.asOf }) : '');
   }
-  if (!rows.length) {
+
+  // 计数按「搜索后的集合」算，否则输入 688 时还显示「看多 4」会让人以为筛选坏了
+  const scoped = rows.filter((row) => watchMatchQuery(row, q));
+  const counts = { all: scoped.length, up: 0, mid: 0, down: 0 };
+  scoped.forEach((row) => {
+    if (row.score === null || row.score === undefined) return;
+    const idx = bandIndex(row.score);
+    if (idx <= 2) counts.up += 1;
+    else if (idx === 3) counts.mid += 1;
+    else counts.down += 1;
+  });
+  syncWatchFilters(counts);
+
+  const pick = WATCH_FILTERS[runtime.watchFilter];
+  const visible = pick
+    ? scoped.filter((row) => row.score !== null && row.score !== undefined && pick(bandIndex(row.score)))
+    : scoped;
+
+  if (!visible.length) {
+    const filtered = rows.length > 0;
     el.watchList.appendChild(emptyBox(
-      loading ? '' : t('watch.empty'),
-      loading ? t('home.loading') : t('watch.emptyHint'),
+      loading ? '' : t(filtered ? 'watch.emptyFiltered' : 'watch.empty'),
+      loading ? t('home.loading') : t(filtered ? 'watch.emptyFilteredHint' : 'watch.emptyHint'),
     ));
     return;
   }
-  rows.forEach((row) => el.watchList.appendChild(watchRow(row)));
+  visible.forEach((row) => el.watchList.appendChild(watchRow(row)));
+}
+
+function syncWatchFilters(counts) {
+  if (!el.watchFilters) return;
+  const labels = {
+    all: t('watch.filterAll'),
+    up: t('watch.filterUp'),
+    mid: t('watch.filterMid'),
+    down: t('watch.filterDown'),
+  };
+  el.watchFilters.querySelectorAll('button[data-wf]').forEach((btn) => {
+    const key = btn.dataset.wf;
+    btn.textContent = `${labels[key] || key} ${counts[key] || 0}`;
+    btn.classList.toggle('on', runtime.watchFilter === key);
+  });
 }
 
 /** 拉自选全量。BFF 缺失（404）时标记 missing，页面回落到 overview 的 3 条。 */
@@ -3161,6 +3247,218 @@ function watchRow(row) {
 
   btn.addEventListener('click', () => openStock(row));
   return btn;
+}
+
+/* ---------------- 分析（研判任务） ----------------
+ *
+ * 这一页只做三件事：选标的、选模式、把后端任务列表画出来。
+ * 模式 → 队列的映射（analyze/discuss/research 对应哪个 scope）在后端
+ * `mobile_service.submit_analysis_job`，壳层不复制一份，避免两边口径漂移。
+ */
+
+const JOB_STATE_LABEL = {
+  queued: 'job.state.queued',
+  running: 'job.state.running',
+  done: 'job.state.done',
+  failed: 'job.state.failed',
+};
+
+const MODE_LABEL = {
+  analyze: 'analysis.mode.analyze',
+  discuss: 'analysis.mode.discuss',
+  research: 'analysis.mode.research',
+};
+
+/** 任务只带 symbol；名称从自选或 overview 里借用，借不到就只显示代码。 */
+function symbolName(symbol) {
+  const code = String(symbol || '').toUpperCase();
+  if (!code) return '';
+  const pools = [runtime.watchRows, (runtime.ov && runtime.ov.watchlist) || []];
+  for (const pool of pools) {
+    for (const row of pool || []) {
+      if (String(row.code || '').toUpperCase() === code) return row.name || '';
+    }
+  }
+  return '';
+}
+
+function jobTime(raw) {
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw).slice(5, 16);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function normalizeJob(raw) {
+  if (!raw || !raw.id) return null;
+  const progress = raw.progress === null || raw.progress === undefined
+    ? null : Number(raw.progress);
+  return {
+    id: String(raw.id),
+    mode: String(raw.mode || raw.type || 'analyze').toLowerCase(),
+    symbol: String(raw.symbol || ''),
+    state: String(raw.state || '').toLowerCase(),
+    progress: Number.isFinite(progress) ? progress : null,
+    createdAt: raw.created_at || '',
+    finishedAt: raw.finished_at || '',
+    error: String(raw.error || ''),
+    errorCode: String(raw.error_code || ''),
+  };
+}
+
+function jobRow(job) {
+  const row = node('div', 'jrow');
+  const main = node('div', 'jmain');
+
+  const name = symbolName(job.symbol);
+  const title = [name || job.symbol || '—', t(MODE_LABEL[job.mode] || 'analysis.mode.analyze')]
+    .filter(Boolean).join(' · ');
+  main.appendChild(node('div', 'jtitle', title));
+
+  const meta = [t(JOB_STATE_LABEL[job.state] || 'job.state.unknown')];
+  const when = job.finishedAt || job.createdAt;
+  if (when) meta.push(jobTime(when));
+  if (job.state === 'running' && job.progress !== null) {
+    meta.push(`${Math.round(job.progress)}%`);
+  }
+  main.appendChild(node('div', 'jmeta', meta.join(' · ')));
+
+  // 失败原因原样展示：LLM 缺 key 与「无数据源」是两类问题，只写「失败」等于
+  // 让用户去桌面端猜。后端已截断到 400 字，这里不再二次加工。
+  if (job.state === 'failed' && job.error) {
+    main.appendChild(node('div', 'jerr', job.error));
+  }
+
+  row.appendChild(main);
+  const badge = node('span', `jstate st-${job.state || 'unknown'}`,
+    t(JOB_STATE_LABEL[job.state] || 'job.state.unknown'));
+  row.appendChild(badge);
+  return row;
+}
+
+function renderJobs() {
+  if (!el.analysisHistory) return;
+  const rows = runtime.jobs || [];
+  const active = rows.filter((r) => r.state === 'queued' || r.state === 'running');
+  const history = rows.filter((r) => r.state !== 'queued' && r.state !== 'running');
+  const loading = runtime.jobsStatus === 'loading';
+
+  el.analysisActive.innerHTML = '';
+  el.analysisHistory.innerHTML = '';
+
+  if (runtime.jobsStatus === 'missing') {
+    el.analysisHistory.appendChild(emptyBox(
+      t('analysis.missing'), t('analysis.missingHint')));
+    return;
+  }
+  if (runtime.jobsStatus === 'error') {
+    el.analysisHistory.appendChild(emptyBox(
+      t('analysis.loadError'), t('analysis.loadErrorHint')));
+    return;
+  }
+
+  if (!active.length) {
+    el.analysisActive.appendChild(emptyBox(
+      loading ? '' : t('analysis.noRunning'),
+      loading ? t('home.loading') : t('analysis.noRunningHint')));
+  } else {
+    active.forEach((job) => el.analysisActive.appendChild(jobRow(job)));
+  }
+
+  if (!history.length) {
+    el.analysisHistory.appendChild(emptyBox(
+      loading ? '' : t('analysis.noHistory'),
+      loading ? t('home.loading') : t('analysis.noHistoryHint')));
+  } else {
+    history.forEach((job) => el.analysisHistory.appendChild(jobRow(job)));
+  }
+}
+
+async function loadJobs(force = false) {
+  if (runtime.jobsStatus === 'loading') return;
+  if (!force && runtime.jobsStatus === 'done' && runtime.jobs) {
+    renderJobs();
+    return;
+  }
+  runtime.jobsStatus = 'loading';
+  renderJobs();
+  try {
+    const res = await apiFetch(`${API.jobs}?limit=20`);
+    if (res.status === 404 || res.status === 501) {
+      // BFF 未部署：说清「这台桌面端版本较旧」，不要伪装成「没有任务」。
+      runtime.jobsStatus = 'missing';
+      renderJobs();
+      return;
+    }
+    if (res.status === 401 || res.status === 403) {
+      runtime.jobsStatus = 'error';
+      handleAuthFailure();
+      return;
+    }
+    if (!res.ok) throw new Error(String(res.status));
+    const body = await res.json();
+    const payload = body && body.ok !== false && body.data ? body.data : body;
+    runtime.jobs = (Array.isArray(payload.items) ? payload.items : [])
+      .map(normalizeJob).filter(Boolean);
+    runtime.jobsStatus = 'done';
+  } catch (_) {
+    runtime.jobsStatus = 'error';
+  }
+  renderJobs();
+}
+
+/** 提交研判。参数只发 symbol + mode，其余（scope 归属、复用判定）都在后端。 */
+async function submitAnalysis(mode) {
+  if (runtime.submitting) return;
+  const symbol = (el.analysisSymbol && el.analysisSymbol.value || '').trim();
+  if (!symbol) {
+    notify(t('analysis.needSymbol'));
+    if (el.analysisSymbol) el.analysisSymbol.focus();
+    return;
+  }
+  if (isOffline()) {
+    notify(t('analysis.offline'));
+    return;
+  }
+
+  runtime.submitting = mode;
+  if (el.analysisModes) el.analysisModes.dataset.busy = '1';
+  try {
+    const res = await apiFetch(API.jobs, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol, mode }),
+    });
+    if (res.status === 404 || res.status === 501) {
+      notify(t('analysis.unsupported'));
+      return;
+    }
+    if (res.status === 401 || res.status === 403) {
+      handleAuthFailure();
+      return;
+    }
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body || body.ok === false) {
+      // 后端的 error 是给人看的（如 invalid symbol），原样透出比「提交失败」有用
+      notify((body && body.error) || t('analysis.submitFailed'));
+      return;
+    }
+    const data = (body && body.data) || {};
+    notify(data.reuse ? t('analysis.reused') : t('analysis.queued'));
+    loadJobs(true);
+  } catch (_) {
+    notify(t('analysis.submitFailed'));
+  } finally {
+    runtime.submitting = '';
+    if (el.analysisModes) delete el.analysisModes.dataset.busy;
+  }
+}
+
+/** 打开分析页。symbol 由调用方给（例如从个股详情带过来），留空则沿用上次输入。 */
+function openAnalysis(symbol) {
+  if (symbol && el.analysisSymbol) el.analysisSymbol.value = String(symbol);
+  setView('analysis');
 }
 
 /* ---------------- 个股详情 ---------------- */
@@ -3263,6 +3561,137 @@ function renderDocsTab(force) {
  * 我的（设置中心）
  * ============================================================ */
 
+/* ---------------- 我的：存储 / 诊断 ----------------
+ *
+ * 只放「本机真能做」的两件事。账户资料、订阅、登录设备、推送开关一个都没放：
+ * 那些能力在云端账户与推送通道（P0b），桌面端目前不提供接口，做成开关就是
+ * 假开关——点了不生效比没有更糟。
+ */
+
+function fmtBytes(n) {
+  const b = Number(n) || 0;
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function instanceId() {
+  return (runtime.binding && runtime.binding.instance_id) || '';
+}
+
+function setMePage(page) {
+  const show = (node, on) => node && node.classList.toggle('hidden', !on);
+  show($('me-main'), page === 'main');
+  show(el.mePageStorage, page === 'storage');
+  show(el.mePageDiag, page === 'diag');
+  if (page === 'storage') renderStorage();
+  else if (page === 'diag') renderDiag();
+  else refreshMeSummary();
+}
+
+/** 设置首页只显示一个总量，避免用户为了看「占多少」还要点进去 */
+function refreshMeSummary() {
+  if (!el.meStorageVal) return;
+  const bytes = JSON.stringify(runtime.history || []).length + ((snapshotStat(instanceId()) || {}).bytes || 0);
+  el.meStorageVal.textContent = fmtBytes(bytes);
+}
+
+function renderStorage() {
+  const history = runtime.history || [];
+  const hBytes = JSON.stringify(history).length;
+  if (el.stHistorySub) {
+    el.stHistorySub.textContent = history.length
+      ? t('me.storageHistorySub', { n: history.length, size: fmtBytes(hBytes) })
+      : t('me.storageEmpty');
+  }
+  if (el.stHistoryClear) el.stHistoryClear.disabled = !history.length;
+
+  const snap = snapshotStat(instanceId());
+  if (el.stSnapSub) {
+    el.stSnapSub.textContent = snap
+      ? t('me.storageSnapshotSub', { time: timeAgo(snap.at), size: fmtBytes(snap.bytes) })
+      : t('me.storageEmpty');
+  }
+  if (el.stSnapClear) el.stSnapClear.disabled = !snap;
+
+  if (el.stPrefsSub) {
+    const themeKey = { auto: 'me.themeAuto', light: 'me.themeLight', dark: 'me.themeDark' }[themeMode()];
+    el.stPrefsSub.textContent = `${t(themeKey || 'me.themeAuto')} · ${runtime.locale === 'en-US' ? 'EN' : '中文'}`;
+  }
+  refreshMeSummary();
+}
+
+function clearHistory() {
+  try {
+    localStorage.removeItem(historyKey());
+    // 未绑定时会读 legacy 键，清一半等于没清
+    localStorage.removeItem(STORAGE.historyLegacy);
+  } catch (_) { /* 隐私模式 */ }
+  runtime.history = [];
+  runtime.pending = [];
+  renderThread();
+  renderStorage();
+  notify(t('me.cleared'));
+}
+
+function renderDiag() {
+  const snap = runtime.conn.snapshot();
+  if (el.dgVersion) el.dgVersion.textContent = APP_VERSION;
+  if (el.dgInstance) el.dgInstance.textContent = shortId(instanceId()) || '—';
+  if (el.dgConn) {
+    const route = snap.via ? ` · ${t(`conn.route.${snap.via}`)}` : '';
+    el.dgConn.textContent = `${t(CONN_LABEL[snap.state] || 'conn.connecting')}${route}`;
+  }
+  if (el.dgDatasource) {
+    // 只说「聚合接口在不在」，不猜数据源健康：那要额外打一次 /m/api/connection
+    el.dgDatasource.textContent = runtime.ovError === 'bff_missing'
+      ? t('me.dsMissing')
+      : (runtime.ov ? t('me.dsOk') : t('me.dsUnknown'));
+  }
+}
+
+async function copyDiagnostics() {
+  const snap = runtime.conn.snapshot();
+  const payload = {
+    app: `verorun-mobile ${APP_VERSION}`,
+    locale: runtime.locale,
+    theme: themeMode(),
+    instance: instanceId(),
+    device: (runtime.binding && runtime.binding.device_name) || '',
+    conn: snap.state,
+    via: snap.via || '',
+    latency: snap.latency || 0,
+    bff: (runtime.ov && runtime.ov.bff) || '',
+    at: new Date().toISOString(),
+  };
+  const text = JSON.stringify(payload, null, 1);
+  try {
+    // 剪贴板 API 只在安全上下文可用；局域网 http 部署（很常见）会直接抛错，
+    // 所以必须有 execCommand 兜底，否则「复制诊断」在最需要它的环境下失效。
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      throw new Error('insecure context');
+    }
+    notify(t('me.copied'));
+  } catch (_) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      notify(ok ? t('me.copied') : t('me.copyFailed'));
+    } catch (_) {
+      notify(t('me.copyFailed'));
+    }
+  }
+}
+
 function renderMe() {
   const brand = runtime.brand || {};
   const name = brand.short_name || brand.name || '';
@@ -3279,6 +3708,7 @@ function renderMe() {
   if (el.meVoiceVal) el.meVoiceVal.textContent = ASR.ready ? t('me.voiceReady') : t('me.voiceMissing');
   syncThemeSeg();
   syncLangSeg();
+  refreshMeSummary();
 }
 
 function syncThemeSeg() {
@@ -3331,6 +3761,22 @@ function bindUI() {
   const btnMe = $('btn-me');
   if (btnMe) btnMe.addEventListener('click', () => setView('me'));
 
+  // ---- 分析页 ----
+  if (el.analysisModes) {
+    el.analysisModes.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-mode]');
+      if (btn) submitAnalysis(btn.dataset.mode);
+    });
+  }
+  if (el.analysisBack) el.analysisBack.addEventListener('click', () => setView('home'));
+  if (el.analysisRefresh) el.analysisRefresh.addEventListener('click', () => loadJobs(true));
+  if (el.analysisSymbol) {
+    el.analysisSymbol.addEventListener('keydown', (e) => {
+      // 输入框回车 = 用默认模式（AI 研判）提交，少一次点按
+      if (e.key === 'Enter') { e.preventDefault(); submitAnalysis('analyze'); }
+    });
+  }
+
   // ---- 连接态 ----
   if (el.connStrip) el.connStrip.addEventListener('click', () => toggleConnPanel());
   if (el.connClose) el.connClose.addEventListener('click', () => toggleConnPanel(false));
@@ -3359,6 +3805,22 @@ function bindUI() {
     });
   }
 
+  // ---- 自选：搜索与筛选（只在已加载数据上过滤，不再打接口） ----
+  if (el.watchQ) {
+    el.watchQ.addEventListener('input', () => {
+      runtime.watchQuery = el.watchQ.value || '';
+      renderWatch();
+    });
+  }
+  if (el.watchFilters) {
+    el.watchFilters.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-wf]');
+      if (!btn) return;
+      runtime.watchFilter = btn.dataset.wf;
+      renderWatch();
+    });
+  }
+
   // ---- 产物三段 ----
   const docsTabs = $('docs-tabs');
   if (docsTabs) {
@@ -3382,14 +3844,29 @@ function bindUI() {
   const meReload = $('me-reload');
   if (meReload) meReload.addEventListener('click', () => location.reload());
   const meAbout = $('me-about');
-  if (meAbout) {
-    meAbout.addEventListener('click', () => {
-      window.alert(t('notice.about', {
-        name: runtime.brand.name || runtime.brand.short_name || '',
-        version: APP_VERSION,
-      }));
+  if (meAbout) meAbout.addEventListener('click', () => setMePage('diag'));
+
+  // ---- 存储与缓存 ----
+  const meStorage = $('me-storage');
+  if (meStorage) meStorage.addEventListener('click', () => setMePage('storage'));
+  const storageBack = $('me-storage-back');
+  if (storageBack) storageBack.addEventListener('click', () => setMePage('main'));
+  const diagBack = $('me-diag-back');
+  if (diagBack) diagBack.addEventListener('click', () => setMePage('main'));
+  if (el.stHistoryClear) {
+    el.stHistoryClear.addEventListener('click', () => {
+      if (!window.confirm(t('me.clearHistoryConfirm'))) return;
+      clearHistory();
     });
   }
+  if (el.stSnapClear) {
+    el.stSnapClear.addEventListener('click', () => {
+      clearSnapshot(instanceId());
+      renderStorage();
+      notify(t('me.cleared'));
+    });
+  }
+  if (el.dgCopy) el.dgCopy.addEventListener('click', () => copyDiagnostics());
   const homeUnread = el.homeUnread;
   if (homeUnread) homeUnread.addEventListener('click', () => setDocsTab('mail'));
   const homeWatchMore = $('home-watch-more');

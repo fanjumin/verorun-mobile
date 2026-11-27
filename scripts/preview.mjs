@@ -218,6 +218,32 @@ const OVERVIEW = {
   counts: { signals: 51, symbols: 42 },
 };
 
+/* ---------- /m/api/analysis/jobs mock ----------
+ * 三种状态各一条：跑完的、跑一半的、失败带原因的。
+ * 失败那条故意保留后端原文（Missing credentials…），界面上要原样显示，
+ * 不能改写成「失败」两个字——那是把排查成本推给用户。
+ */
+const JOBS = [
+  {
+    id: 'j-prev1', type: 'research', scope: 'research', symbol: '688981',
+    state: 'done', progress: 100,
+    created_at: '2026-11-27T09:12:00+08:00', finished_at: '2026-11-27T09:15:30+08:00',
+    error_code: '', error: '',
+  },
+  {
+    id: 'j-prev2', type: 'discuss', scope: 'discuss', symbol: '300750',
+    state: 'running', progress: 50,
+    created_at: '2026-11-27T10:02:00+08:00', finished_at: '',
+    error_code: '', error: '',
+  },
+  {
+    id: 'j-prev3', type: 'analyze', scope: 'full', symbol: '600519',
+    state: 'failed', progress: 0,
+    created_at: '2026-11-26T14:20:00+08:00', finished_at: '2026-11-26T14:20:41+08:00',
+    error_code: 'NO_PROVIDER', error: 'Missing credentials: no LLM provider configured for stock_analysis',
+  },
+];
+
 /* ---------- 预览用的内存文件表（仅 dev） ----------
  * 真实后端把文件落到 outputs/inbox/；预览服务器不碰磁盘，只放内存，
  * 用来验证「上传 → 气泡 → 点开预览」整条链路。
@@ -518,6 +544,47 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, {
       ok: true,
       data: { items: OVERVIEW.watchlist, degraded: [] },
+      error: null,
+      meta: { ts: new Date().toISOString() },
+    });
+  }
+
+  /* 研判任务：GET 列表 + POST 发起。
+   * 与内核 /m/api/analysis/jobs 同形；--no-bff 一并 404，用来验证「桌面端版本较旧」分支。 */
+  if (p === '/m/api/analysis/jobs') {
+    if (NO_BFF) {
+      return sendJSON(res, { ok: false, data: null, error: 'not found' }, 404);
+    }
+    if (req.method === 'POST') {
+      let body = {};
+      try { body = JSON.parse(await readBody(req)); } catch (_) { body = {}; }
+      const symbol = String(body.symbol || '').trim();
+      const mode = String(body.mode || 'analyze').toLowerCase();
+      if (!symbol) {
+        return sendJSON(res, { ok: false, data: null, error: 'symbol is required' }, 400);
+      }
+      if (!['analyze', 'discuss', 'research'].includes(mode)) {
+        return sendJSON(res, { ok: false, data: null, error: 'mode must be analyze|discuss|research' }, 400);
+      }
+      const job = {
+        id: `j-prev${JOBS.length + 1}`,
+        type: mode,
+        symbol,
+        state: 'queued',
+        progress: 0,
+        created_at: new Date().toISOString(),
+      };
+      JOBS.unshift(job);
+      return sendJSON(res, {
+        ok: true,
+        data: { mode, job_id: job.id, status: 'queued', reuse: false },
+        error: null,
+        meta: { ts: new Date().toISOString() },
+      });
+    }
+    return sendJSON(res, {
+      ok: true,
+      data: { items: JOBS },
       error: null,
       meta: { ts: new Date().toISOString() },
     });
