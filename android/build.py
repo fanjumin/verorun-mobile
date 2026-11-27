@@ -27,11 +27,42 @@ import zlib
 ROOT = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(ROOT)
 
-JAVA_HOME = os.environ.get('JAVA_HOME') or r'D:\DevTools\jdk17'
+JAVA_HOME = os.environ.get('JAVA_HOME') or r'D:\AndroidDev\jdk-17'
 SDK = (os.environ.get('ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME')
-       or r'D:\DevTools\android-sdk')
-BT = os.path.join(SDK, 'build-tools', '34.0.0')
-PLATFORM = os.path.join(SDK, 'platforms', 'android-34', 'android.jar')
+       or r'D:\AndroidDev\sdk')
+
+
+def detect_build_tools():
+    """取 SDK 下安装的最高版本 build-tools（含 aapt2 即算可用）。"""
+    base = os.path.join(SDK, 'build-tools')
+    if not os.path.isdir(base):
+        die(f'找不到 build-tools 目录：{base}\n  → 设 ANDROID_SDK_ROOT 指向 Android SDK')
+    for v in sorted(os.listdir(base), reverse=True):
+        p = os.path.join(base, v)
+        if os.path.exists(os.path.join(p, 'aapt2.exe')):
+            return p
+    die(f'build-tools 下没有任何可用版本：{base}')
+
+
+def detect_platform():
+    """取 SDK 下安装的最高 android-N platform（含 android.jar 即算可用）。"""
+    base = os.path.join(SDK, 'platforms')
+    if not os.path.isdir(base):
+        die(f'找不到 platforms 目录：{base}\n  → 需要至少一个 android-N platform')
+    best, best_n = None, -1
+    for d in os.listdir(base):
+        m = re.fullmatch(r'android-(\d+)', d)
+        if m and os.path.exists(os.path.join(base, d, 'android.jar')):
+            n = int(m.group(1))
+            if n > best_n:
+                best, best_n = os.path.join(base, d, 'android.jar'), n
+    if best is None:
+        die(f'platforms 下没有任何含 android.jar 的版本：{base}')
+    return best
+
+
+BT = detect_build_tools()
+PLATFORM = detect_platform()
 CACHE = os.path.join(ROOT, '.cache')
 
 MIN_SDK = 24
@@ -455,12 +486,15 @@ def gen_res(work, brand):
         '    </style>\n</resources>\n')
     put('values/themes.xml', style.format(extra=''))
     # Android 12+ 系统启动画面接管首帧，用官方属性才和 App 自身配色对齐
+    # 没给 splash.symbol 时不能引用 @drawable/splash_symbol：资源不存在会直接
+    # 让 aapt2 link 失败（v31 主题在编译期就解析引用），整包都构建不出来。
     put('values-v31/themes.xml', style.format(extra=(
         '        <item name="android:windowSplashScreenBackground">'
         '@color/splash_background</item>\n'
-        '        <item name="android:windowSplashScreenAnimatedIcon">'
-        '@drawable/splash_symbol</item>\n'
-        '        <item name="android:windowSplashScreenIconBackgroundColor">'
+        + ('        <item name="android:windowSplashScreenAnimatedIcon">'
+           '@drawable/splash_symbol</item>\n'
+           if splash_rel else '')
+        + '        <item name="android:windowSplashScreenIconBackgroundColor">'
         '@color/splash_background</item>\n')))
 
     notice = brand.get('notice', {})
@@ -539,10 +573,10 @@ def main():
     vcode = args.version_code or int(brand.get('version_code') or 1)
     vname = args.version_name or str(brand.get('version_name') or '1.0.0')
 
-    if not os.path.isdir(BT):
-        die(f'找不到 build-tools：{BT}\n  → 设 ANDROID_SDK_ROOT 指向 Android SDK')
+    if not os.path.exists(os.path.join(BT, 'aapt2.exe')):
+        die(f'build-tools 不可用：{BT}\n  → 设 ANDROID_SDK_ROOT 指向 Android SDK')
     if not os.path.exists(PLATFORM):
-        die(f'找不到 android.jar：{PLATFORM}\n  → 需要 platforms/android-34')
+        die(f'找不到 android.jar：{PLATFORM}')
 
     log(f'品牌 {brand["id"]} · {brand["app_name"]} · {pkg} · v{vname}({vcode})')
 
