@@ -1574,6 +1574,13 @@ body {
   gap: 3px;
   min-width: 84px;
 }
+.wrow .wlast {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
 .wrow .wchg {
   font-size: 13px;
   font-weight: 600;

@@ -509,6 +509,20 @@ const server = http.createServer(async (req, res) => {
 
 
 
+  if (p === '/m/api/documents') {
+    return sendJSON(res, { ok: true, data: { items: ARTIFACTS }, error: null, meta: { ts: new Date().toISOString() } });
+  }
+
+  if (p === '/m/api/watchlist') {
+    // 与内核 /m/api/watchlist 同形：{ok,data:{items}}
+    return sendJSON(res, {
+      ok: true,
+      data: { items: OVERVIEW.watchlist, degraded: [] },
+      error: null,
+      meta: { ts: new Date().toISOString() },
+    });
+  }
+
   if (p === '/admin/agent-matrix/api/deliverables') {
     return sendJSON(res, { success: true, data: { items: ARTIFACTS }, message: 'ok' });
   }

@@ -32,7 +32,7 @@ import {
   initTheme, applyTheme, themeMode, resolvedTheme, setBrandColor, onThemeChange,
 } from './theme.js';
 import { CONN, isOnlineState, resolveRoute, createMachine } from './conn.js';
-import { loadOverview, readSnapshot, bandIndex } from './overview.js';
+import { loadOverview, readSnapshot, bandIndex, normalizeRow } from './overview.js';
 
 const APP_VERSION = '0.3.0';
 
@@ -54,7 +54,11 @@ const API = {
   mailRead: (uid) => `/m/mail/${encodeURIComponent(uid)}`,
   mailAttachment: (uid, name) => `/m/mail/attachment/${encodeURIComponent(uid)}/${encodeURIComponent(name)}`,
   asrInfo: '/m/asr/info',
-  artifacts: '/admin/agent-matrix/api/deliverables',
+  // 产物清单走 BFF：设备 token 只认 /m/api/*，不再直连 agent_matrix 端点。
+  // 下载/预览仍是既有路径（scope 已放行），BFF 不代理二进制。
+  documents: '/m/api/documents',
+  watchlist: '/m/api/watchlist',
+  artifacts: '/m/api/documents',
   artifactText: (id) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/text`,
   artifactPreview: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/preview/${encodeURIComponent(fmt)}`,
   artifactDownload: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/download/${encodeURIComponent(fmt)}`,
@@ -205,6 +209,8 @@ const runtime = {
   ovStatus: 'idle',     // idle | loading | done
   ovError: '',          // '' | bff_missing | auth | network | bad_payload
   ovStale: false,
+  watchRows: null,      // /m/api/watchlist 全量（首屏 overview 只带前 3 条）
+  watchStatus: 'idle',  // idle | loading | done | missing | error
   stock: null,          // 当前打开详情的自选行
 };
 
@@ -2660,7 +2666,8 @@ function setView(name, opts = {}) {
     btn.classList.toggle('active', on);
     btn.setAttribute('aria-selected', on ? 'true' : 'false');
   });
-  if (next === 'home' || next === 'watch') refreshHome(false);
+  if (next === 'home') refreshHome(false);
+  else if (next === 'watch') loadWatch();
   else if (next === 'docs') renderDocsTab(false);
   else if (next === 'me') renderMe();
   else if (next === 'chat') {
@@ -2959,7 +2966,10 @@ function renderWatch() {
   if (!el.watchList) return;
   el.watchList.innerHTML = '';
   const ov = runtime.ov;
-  const rows = (ov && ov.watchlist) || [];
+  // 首屏 overview 只带前 3 条（弱网省流量）；自选页要全部，故单独拉一次。
+  // 离线时退回 overview 的 3 条 + 快照标注，比空白好。
+  const rows = runtime.watchRows || (ov && ov.watchlist) || [];
+  const loading = runtime.watchStatus === 'loading' || runtime.ovStatus === 'loading';
   if (el.watchAsOf) {
     el.watchAsOf.textContent = runtime.ovStale && runtime.ovAt
       ? t('home.offlineSnapshot', { time: timeAgo(runtime.ovAt) })
@@ -2967,12 +2977,45 @@ function renderWatch() {
   }
   if (!rows.length) {
     el.watchList.appendChild(emptyBox(
-      runtime.ovStatus === 'loading' ? '' : t('watch.empty'),
-      runtime.ovStatus === 'loading' ? t('home.loading') : t('watch.emptyHint'),
+      loading ? '' : t('watch.empty'),
+      loading ? t('home.loading') : t('watch.emptyHint'),
     ));
     return;
   }
   rows.forEach((row) => el.watchList.appendChild(watchRow(row)));
+}
+
+/** 拉自选全量。BFF 缺失（404）时标记 missing，页面回落到 overview 的 3 条。 */
+async function loadWatch(force = false) {
+  if (runtime.watchStatus === 'loading') return;
+  if (!force && runtime.watchStatus === 'done' && runtime.watchRows) {
+    renderWatch();
+    return;
+  }
+  runtime.watchStatus = 'loading';
+  renderWatch();
+  try {
+    const res = await apiFetch(`${API.watchlist}?limit=50`);
+    if (res.status === 404 || res.status === 501) {
+      runtime.watchStatus = 'missing';
+      renderWatch();
+      return;
+    }
+    if (res.status === 401 || res.status === 403) {
+      runtime.watchStatus = 'error';
+      handleAuthFailure();
+      return;
+    }
+    if (!res.ok) throw new Error(String(res.status));
+    const body = await res.json();
+    const payload = body && body.ok !== false && body.data ? body.data : body;
+    runtime.watchRows = (Array.isArray(payload.items) ? payload.items : [])
+      .map(normalizeRow).filter(Boolean);
+    runtime.watchStatus = 'done';
+  } catch (_) {
+    runtime.watchStatus = 'error';
+  }
+  renderWatch();
 }
 
 function watchRow(row) {
@@ -2987,6 +3030,10 @@ function watchRow(row) {
   btn.appendChild(left);
 
   const right = node('div', 'wcol');
+  // 只显示涨跌幅、不显示价格是说不通的：用户看自选第一眼要的是「多少钱」。
+  if (row.last !== null && row.last !== undefined) {
+    right.appendChild(node('div', 'wlast', fmtNum(row.last)));
+  }
   right.appendChild(node('div', `wchg ${toneOf(row.chg)}`, fmtPct(row.chg)));
   if (row.score !== null && row.score !== undefined) {
     const wrap = node('div', 'wbands');

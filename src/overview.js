@@ -37,7 +37,8 @@ function str(v, fallback = '') {
   return typeof v === 'string' && v ? v : fallback;
 }
 
-function normalizeRow(row) {
+/** 单行归一化。自选页复用：/m/api/watchlist 与 overview.watchlist 是同一套字段。 */
+export function normalizeRow(row) {
   if (!row || typeof row !== 'object') return null;
   const score = num(row.directionScore ?? row.score, null);
   return {
