@@ -67,6 +67,10 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
+    /** WebView 挂起的采集权限请求：系统授权框的结果回来后回填 grant/deny。 */
+    private PermissionRequest pendingMedia;
+    /** 防止「永久拒绝 → 自动跳设置」在返回后循环触发。 */
+    private boolean settingsJumped;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -261,12 +265,18 @@ public class MainActivity extends Activity {
                             return;
                         }
                         // 缺哪个运行时权限就申请哪个（可能音频+相机一起缺）。
-                        // 先 deny 让页面这次失败，用户授权后 PWA 会在下一次
-                        // getUserMedia 重试——与录音链路的既有行为一致。
-                        request.deny();
+                        // 关键：**不能先 deny()**。deny 会让本次 getUserMedia 立即
+                        // 失败（页面报「摄像头未授权」），而且如果用户曾勾过
+                        // 「不再询问」，requestPermissions 会瞬间返回拒绝、
+                        // 弹都不弹——用户就永远卡在未授权提示上。
+                        // 正确做法：把请求挂起，等系统授权结果回来再回填
+                        // grant/deny（见 onRequestPermissionsResult）。
+                        pendingMedia = request;
                         if (Build.VERSION.SDK_INT >= 23) {
                             requestPermissions(
                                     missing.toArray(new String[0]), REQ_MEDIA);
+                        } else {
+                            request.deny();
                         }
                     }
                 });
@@ -430,7 +440,44 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] grants) {
         super.onRequestPermissionsResult(req, perms, grants);
-        // 授权变化后让页面自己重试即可（PWA 会在按钮点击时再次 getUserMedia）
+        if (req != REQ_MEDIA) return;
+        PermissionRequest pending = pendingMedia;
+        pendingMedia = null;
+        if (pending == null) return;
+
+        boolean allGranted = true;
+        boolean permanentlyDenied = false;
+        for (int i = 0; i < perms.length; i++) {
+            boolean granted = grants != null && i < grants.length
+                    && grants[i] == PackageManager.PERMISSION_GRANTED;
+            if (granted) continue;
+            allGranted = false;
+            // 「不再询问」的判定：拒绝且 shouldShowRequestPermissionRationale
+            // 为 false（授权框已不会再次出现）——此时只能引导去系统设置。
+            if (Build.VERSION.SDK_INT >= 23
+                    && !shouldShowRequestPermissionRationale(perms[i])) {
+                permanentlyDenied = true;
+            }
+        }
+
+        if (allGranted) {
+            pending.grant(pending.getResources());
+            return;
+        }
+        pending.deny();
+        // 永久拒绝（例如旧版测试时勾过「不再询问」，覆盖安装会保留）：
+        // 自动跳到本应用系统设置页，用户打开相机/麦克风开关后回来重试即可。
+        // settingsJumped 防止用户在设置页反复开关时循环弹跳。
+        if (permanentlyDenied && !settingsJumped) {
+            settingsJumped = true;
+            try {
+                startActivity(new Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", getPackageName(), null)));
+            } catch (Exception ignored) {
+                // 个别 ROM 不支持该 action，保持静默
+            }
+        }
     }
 
     @Override
