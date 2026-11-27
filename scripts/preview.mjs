@@ -566,9 +566,24 @@ const server = http.createServer(async (req, res) => {
       if (!['analyze', 'discuss', 'research'].includes(mode)) {
         return sendJSON(res, { ok: false, data: null, error: 'mode must be analyze|discuss|research' }, 400);
       }
+      // 与后端同语义：同日同标的同 mode 已有成功任务就复用，已有在跑的就不重复入队。
+      // 预览里不判重的话，连点两次会出现两条一模一样的「排队中」，
+      // 看起来像客户端没做防抖（其实幂等在服务端）。
+      const same = JOBS.find((j) => j.symbol === symbol
+        && (j.scope || j.type) === mode
+        && (j.state === 'queued' || j.state === 'running'));
+      if (same) {
+        return sendJSON(res, {
+          ok: true,
+          data: { mode, job_id: same.id, status: same.state, reuse: true },
+          error: null,
+          meta: { ts: new Date().toISOString() },
+        });
+      }
       const job = {
         id: `j-prev${JOBS.length + 1}`,
         type: mode,
+        scope: mode,
         symbol,
         state: 'queued',
         progress: 0,

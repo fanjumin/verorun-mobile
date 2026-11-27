@@ -3035,9 +3035,18 @@ function renderResearch() {
 
   if (r.job && r.job.state) {
     const p = node('div', 'prog-wrap');
-    p.appendChild(node('div', 'wmeta', `${r.job.title || ''} · ${r.job.state}`));
+    // 状态是要给人看的中文/英文，不能把库里的 done / queued 原样贴出来
+    p.appendChild(node('div', 'wmeta',
+      `${r.job.title || ''} · ${jobStateLabel(r.job.state)}`));
     el.homeResearch.appendChild(p);
   }
+}
+
+/** 任务状态 → 文案；未登记的状态回落原文，总比空白好。 */
+function jobStateLabel(state) {
+  const key = `job.state.${String(state || '').toLowerCase()}`;
+  const label = t(key);
+  return label === key ? String(state || '') : label;
 }
 
 function renderHome() {

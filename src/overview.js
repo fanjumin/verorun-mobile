@@ -37,6 +37,14 @@ function str(v, fallback = '') {
   return typeof v === 'string' && v ? v : fallback;
 }
 
+/** 驱动因素的值：数字与「+2.4σ」「偏高」这类文本都要原样保留。 */
+function driverValue(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string') return v;
+  return null;
+}
+
 /** 单行归一化。自选页复用：/m/api/watchlist 与 overview.watchlist 是同一套字段。 */
 export function normalizeRow(row) {
   if (!row || typeof row !== 'object') return null;
@@ -74,7 +82,9 @@ export function normalizeOverview(raw) {
       drivers: (Array.isArray(research.drivers) ? research.drivers : [])
         .map((d) => ({
           label: str(d && (d.label || d.name)),
-          value: num(d && (d.value ?? d.score), null),
+          // 驱动因素的值不是数字：可能是「+2.4σ」「偏高」「32.4 亿」。
+          // 之前统一 num() 会把这类值全部变成 null，界面就只剩一排「—」。
+          value: driverValue(d && (d.value !== undefined && d.value !== null ? d.value : d.score)),
           tone: str(d && d.tone),
         })).filter((d) => d.label).slice(0, 4),
       job: research.job && typeof research.job === 'object' ? {
