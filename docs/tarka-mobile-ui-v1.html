@@ -1,0 +1,2163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tarka 投研移动端 · 视觉稿 V1.3（设置中心 + 云端账户）</title>
+<style>
+  :root{
+    --bg:#060D1A; --surface:#0B1728; --surface2:#0F1F35; --surface3:#132744;
+    --line:rgba(255,255,255,.075); --line-strong:rgba(255,255,255,.14);
+    --text:#E9F0FA; --text-2:#D7E4F2; --muted:#8BA0BC; --faint:#5F7593; --status:#C9D6E5;
+    --accent:#0086C9; --accent2:#33C3F0;
+    --up:#F5484F; --down:#1FBF83; --good:#66DDAE; --warn:#E8B34A;
+    --up-text:#FF9AA0; --warn-text:#FFD79A; --accent-text:#8FD8F2;
+    --fill-1:rgba(255,255,255,.03); --fill-2:rgba(255,255,255,.045); --fill-3:rgba(255,255,255,.07);
+    --card-top:rgba(19,39,68,.55); --card-bottom:rgba(11,23,40,.6);
+    --panel:rgba(15,31,53,.65); --panel-strong:rgba(15,31,53,.85); --panel-solid:rgba(15,31,53,.97);
+    --nav-bg:rgba(6,13,26,.92); --sheet-bg:#0A1626; --page-base:#04070D;
+    --bezel:#05080E; --notch:#04070C; --phone-border:rgba(255,255,255,.12);
+    --phone-shadow:rgba(0,0,0,.65);
+    --toast-bg:rgba(20,38,60,.97); --toast-text:#DCE9F6;
+    --bar-hold:#2C405B; --acct-a:rgba(0,134,201,.16); --acct-b:rgba(13,27,46,.75);
+    --band-0:#1FBF83; --band-1:#1E9E70; --band-2:#4E9E7F; --band-3:#94A6BC; --band-4:#B86A70; --band-5:#D14A50; --band-6:#F5484F;
+    --up-soft:#FF7A72; --down-soft:#5EE0B0;
+    --avatar-a:#20364F; --avatar-b:#2E4C6E; --avatar-text:#EAF6FF;
+    --warn-bg:rgba(80,55,17,.72); --warn-sub:#C9B896; --pin-line:rgba(255,255,255,.42); --pin-color:#FFFFFF;
+    --r:12px; --tap:44px;
+  }
+  html[data-theme="light"]{
+    --bg:#F6F9FD; --surface:#FFFFFF; --surface2:#EDF2F9; --surface3:#E1E9F3;
+    --line:rgba(15,30,46,.09); --line-strong:rgba(15,30,46,.18);
+    --text:#0E1D2C; --text-2:#33475C; --muted:#5B6F86; --faint:#8497AC; --status:#33475C;
+    --accent:#0072A8; --accent2:#0891B2;
+    --up:#D92D20; --down:#0E8F62; --good:#0E8F62; --warn:#A16207;
+    --up-text:#B42318; --warn-text:#8A5A00; --accent-text:#0369A1;
+    --fill-1:rgba(15,30,46,.035); --fill-2:rgba(15,30,46,.05); --fill-3:rgba(15,30,46,.075);
+    --card-top:rgba(255,255,255,.94); --card-bottom:#FFFFFF;
+    --panel:#EDF3FA; --panel-strong:#FFFFFF; --panel-solid:#FFFFFF;
+    --nav-bg:rgba(255,255,255,.94); --sheet-bg:#FFFFFF; --page-base:#E8EEF6;
+    --bezel:#DDE5EF; --notch:#1B2735; --phone-border:rgba(15,30,46,.14);
+    --phone-shadow:rgba(16,36,60,.16);
+    --toast-bg:#FFFFFF; --toast-text:#0E1D2C;
+    --bar-hold:#C7D3E2; --acct-a:rgba(0,134,201,.09); --acct-b:#FFFFFF;
+    --band-0:#0E8F62; --band-1:#1C9A6E; --band-2:#5EA98C; --band-3:#8C9AAB; --band-4:#C2717A; --band-5:#C9403F; --band-6:#D92D20;
+    --up-soft:#E4635B; --down-soft:#3FB08A;
+    --avatar-a:#DCE8F6; --avatar-b:#C6D9EE; --avatar-text:#1B3B5A;
+    --warn-bg:rgba(255,244,224,.96); --warn-sub:#7A5A12; --pin-line:rgba(15,30,46,.45); --pin-color:#0E1D2C;
+  }
+  html[data-theme="light"] .pill.buy{color:#B42318;border-color:rgba(217,45,32,.26);background:rgba(217,45,32,.07)}
+  html[data-theme="light"] .pill.sell{color:#0E7A55;border-color:rgba(14,143,98,.26);background:rgba(14,143,98,.07)}
+  html[data-theme="light"] .pill.hold{color:#4A5C70;border-color:rgba(15,30,46,.12);background:rgba(15,30,46,.03)}
+  html[data-theme="light"] .badge-new{color:#B42318;border-color:rgba(217,45,32,.26);background:rgba(217,45,32,.07)}
+  html[data-theme="light"] .f-md{background:rgba(0,114,168,.10);color:#0369A1;border-color:rgba(0,114,168,.22)}
+  html[data-theme="light"] .f-xls{background:rgba(14,143,98,.10);color:#0E7A55;border-color:rgba(14,143,98,.22)}
+  html[data-theme="light"] .f-ppt{background:rgba(161,98,7,.10);color:#8A5A00;border-color:rgba(161,98,7,.22)}
+  html[data-theme="light"] .f-pdf{background:rgba(217,45,32,.08);color:#B42318;border-color:rgba(217,45,32,.20)}
+  html[data-theme="light"] .f-mail{background:rgba(0,114,168,.09);color:#0369A1;border-color:rgba(0,114,168,.20)}
+  html[data-theme="light"] .toggle.on{background:rgba(14,143,98,.22)}
+  html[data-theme="light"] .toggle.on:after{background:#0E8F62}
+  html[data-theme="light"] .bubble.me{color:#FFFFFF}
+  html[data-theme="light"] .mdoc code{background:rgba(15,30,46,.06);color:#0E1D2C}
+  html[data-theme="light"] .deskoff b{color:#8A5A00}
+  html[data-theme="light"] .gicon{background:rgba(0,114,168,.09);border-color:rgba(0,114,168,.20);color:#0369A1}
+  html[data-theme="light"] .sheet{box-shadow:0 -18px 40px rgba(16,36,60,.14)}
+  html[data-theme="light"] .nav{box-shadow:0 -8px 24px rgba(16,36,60,.06)}
+  html[data-theme="light"] .chat .bubble.ai b{color:#0E1D2C}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%}
+  body{
+    background:
+      radial-gradient(900px 600px at 15% 0%, rgba(0,134,201,.16), transparent 60%),
+      radial-gradient(700px 500px at 100% 100%, rgba(51,195,240,.08), transparent 60%),
+      var(--page-base);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",sans-serif;
+    display:flex; align-items:center; justify-content:center; gap:48px;
+    padding:36px 24px; min-height:100%;
+  }
+  html[data-theme="light"] body{
+    background:
+      radial-gradient(900px 600px at 15% 0%, rgba(0,134,201,.10), transparent 60%),
+      radial-gradient(700px 500px at 100% 100%, rgba(8,145,178,.07), transparent 60%),
+      var(--page-base);
+  }
+  .stage{display:flex;align-items:center;gap:48px}
+  .side{max-width:300px}
+  .side h1{font-size:22px;line-height:1.35;margin:0 0 6px;letter-spacing:.5px}
+  .side .sub{color:var(--muted);font-size:13px;line-height:1.7;margin:0 0 22px}
+  .side .k{display:flex;gap:10px;margin:14px 0;font-size:13px;color:var(--text-2);line-height:1.5}
+  .side .k i{flex:0 0 6px;height:6px;margin-top:6px;border-radius:50%;background:var(--accent2)}
+  .side .demo{margin-top:26px;font-size:11px;color:var(--faint);line-height:1.7;border-top:1px solid var(--line);padding-top:14px}
+  .side .stateBtn{margin-top:14px;font-family:inherit;font-size:11px;color:var(--warn-text);background:rgba(255,184,77,.08);border:1px solid rgba(255,184,77,.32);border-radius:8px;padding:7px 10px;cursor:pointer}
+  .side .stateBtn.on{color:var(--good);background:rgba(31,191,131,.08);border-color:rgba(31,191,131,.32)}
+  .brandline{display:flex;align-items:center;gap:8px;margin-bottom:18px}
+  .brandmark{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--accent),#00C2D9);position:relative}
+  .brandmark:after{content:"";position:absolute;inset:7px;border:1.5px solid rgba(255,255,255,.85);border-radius:3px;transform:rotate(45deg)}
+  .brandline b{font-size:12px;letter-spacing:2.4px;color:var(--text-2)}
+
+  /* phone */
+  .phone{
+    width:390px;height:844px;flex:0 0 auto;position:relative;
+    background:var(--bg);border-radius:46px;border:1px solid var(--phone-border);
+    box-shadow:0 40px 90px var(--phone-shadow), inset 0 0 0 8px var(--bezel);
+    overflow:hidden;
+  }
+  .notch{position:absolute;top:9px;left:50%;transform:translateX(-50%);width:112px;height:27px;background:var(--notch);border-radius:18px;z-index:60}
+  .status{position:absolute;top:0;left:0;right:0;height:50px;display:flex;align-items:center;justify-content:space-between;padding:16px 24px 0;font-size:12px;color:var(--status);z-index:55}
+  .status .icons{display:flex;gap:5px;align-items:center;opacity:.9}
+  .status svg{width:15px;height:15px}
+
+  .app{position:absolute;inset:0;padding-top:50px}
+  .appbar{height:50px;display:flex;align-items:center;gap:9px;padding:0 16px;position:relative;z-index:5}
+  .appbar .mark{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,var(--accent),#00C2D9);position:relative}
+  .appbar .mark:after{content:"";position:absolute;inset:6px;border:1.3px solid rgba(255,255,255,.85);border-radius:2px;transform:rotate(45deg)}
+  .appbar .name{font-size:15px;font-weight:700;letter-spacing:.4px}
+  .appbar .tag{font-size:10px;color:var(--muted);border:1px solid var(--line);padding:2px 6px;border-radius:99px;letter-spacing:.5px}
+  .appbar .spacer{flex:1}
+  .conn{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--good);padding:4px 7px;border-radius:99px;background:rgba(31,191,131,.08);border:1px solid rgba(31,191,131,.22)}
+  .conn i{width:5px;height:5px;border-radius:50%;background:var(--down);box-shadow:0 0 6px var(--down)}
+  .conn.warn{color:var(--warn-text);background:rgba(255,184,77,.1);border-color:rgba(255,184,77,.32)}
+  .conn.warn i{background:var(--warn);box-shadow:0 0 6px var(--warn)}
+
+  /* 桌面端未连接：琥珀色常驻横幅，不是错误红 */
+  .deskoff{position:absolute;top:100px;left:12px;right:12px;z-index:22;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--warn-bg);border:1px solid rgba(255,184,77,.32);backdrop-filter:blur(14px);box-shadow:0 8px 24px var(--phone-shadow)}
+  .deskoff .wdot{width:6px;height:6px;border-radius:50%;background:var(--warn);box-shadow:0 0 8px var(--warn);flex:0 0 auto}
+  .deskoff .dt{flex:1;min-width:0}
+  .deskoff b{display:block;font-size:11px;color:var(--warn-text);font-weight:700}
+  .deskoff span{display:block;font-size:10px;color:var(--warn-sub);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .deskoff button{flex:0 0 auto;font-family:inherit;font-size:10px;color:var(--warn-text);background:rgba(255,184,77,.08);border:1px solid rgba(255,184,77,.36);border-radius:7px;padding:5px 8px;cursor:pointer}
+  .app.off .screens{top:148px}
+  .app.off .idx .p,.app.off .srow .pr,.app.off .srow .scol{opacity:.62}
+  .iconbtn{width:30px;height:30px;border-radius:9px;border:1px solid var(--line);background:var(--fill-1);color:var(--text-2);display:grid;place-items:center;cursor:pointer;padding:0}
+  .iconbtn svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .avatar{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--avatar-a),var(--avatar-b));border:1px solid var(--line-strong);display:grid;place-items:center;font-size:11px;color:var(--avatar-text);font-weight:600;cursor:pointer}
+
+  .screens{position:absolute;top:100px;bottom:64px;left:0;right:0;overflow:hidden}
+  .screen{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;padding:0 14px 18px;display:none;scrollbar-width:none}
+  .screen::-webkit-scrollbar{display:none}
+  .screen.active{display:block}
+
+  /* bottom nav */
+  .nav{position:absolute;left:0;right:0;bottom:0;height:64px;display:grid;grid-template-columns:repeat(5,1fr);
+       background:var(--nav-bg);backdrop-filter:blur(18px);border-top:1px solid var(--line);z-index:30;padding-bottom:env(safe-area-inset-bottom)}
+  .nav button{background:none;border:0;color:var(--faint);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;font-family:inherit;cursor:pointer;position:relative}
+  .nav button svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .nav button.active{color:var(--text)}
+  .nav button.active:before{content:"";position:absolute;top:0;width:26px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--accent),var(--accent2));box-shadow:0 0 10px rgba(51,195,240,.6)}
+  .nav .dot{position:absolute;top:10px;right:calc(50% - 19px);width:5px;height:5px;border-radius:50%;background:var(--up)}
+
+  /* generic */
+  h2.sec{font-size:12px;color:var(--muted);font-weight:500;letter-spacing:.6px;margin:14px 2px 8px;display:flex;align-items:center;justify-content:space-between}
+  h2.sec a{color:var(--faint);font-size:10px;text-decoration:none}
+  .card{background:linear-gradient(180deg,var(--card-top),var(--card-bottom));border:1px solid var(--line);border-radius:var(--r);padding:13px 14px}
+  .row{display:flex;align-items:center;gap:10px}
+  .muted{color:var(--muted)} .faint{color:var(--faint)}
+  .num{font-variant-numeric:tabular-nums;letter-spacing:-.2px}
+  .hidden{display:none!important}
+  .up{color:var(--up)} .down{color:var(--down)}
+  .pill{font-size:10px;padding:2px 7px;border-radius:99px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+  .pill.buy{color:var(--up-text);border-color:rgba(245,72,79,.28);background:rgba(245,72,79,.08)}
+  .pill.sell{color:var(--good);border-color:rgba(31,191,131,.28);background:rgba(31,191,131,.08)}
+  .pill.hold{color:var(--text-2);border-color:var(--line);background:var(--fill-1)}
+  .badge-new{font-size:10px;padding:2px 7px;border-radius:99px;color:var(--up-text);border:1px solid rgba(245,72,79,.28);background:rgba(245,72,79,.08)}
+
+  /* 7 档柔性信号 */
+  .scol{width:68px;flex:0 0 68px;text-align:right}
+  .fbar{position:relative;height:8px;border-radius:4px;background:var(--fill-3);overflow:hidden}
+  .fbar:before{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--pin-line);z-index:2}
+  .fbar i{position:absolute;top:0;bottom:0;min-width:3px}
+  .scol .lab{display:flex;justify-content:flex-end;align-items:baseline;gap:3px;margin-top:4px;white-space:nowrap;font-size:9.5px}
+  .scol .lab b{font-weight:600}
+  .scol .lab span{color:var(--muted);font-variant-numeric:tabular-nums}
+  /* 英文排版收紧（i18n 标准 §5.10）：英文比中文长 30–50%，列表右列只留条 + 置信度，
+     档位名进详情页；研判标题的统计串独立成行，避免「51」被挤在标题末尾 */
+  html[lang="en-US"] .sig .big{font-size:18px}
+  html[lang="en-US"] .sig .big span{display:block;margin-left:0;margin-top:3px}
+  html[lang="en-US"] .scol{width:56px;flex:0 0 56px}
+  html[lang="en-US"] .scol .lab b{display:none}
+  html[lang="en-US"] .scol .lab{font-size:10px;gap:0}
+  .derived{font-size:9px;color:var(--muted);border:1px solid var(--line-strong);border-radius:4px;padding:1px 4px;margin-left:5px}
+  .ruler{position:relative;height:14px;border-radius:7px;overflow:hidden;margin:10px 0 4px}
+  .ruler .bands{position:absolute;inset:0;display:flex;gap:1px}
+  .ruler .bands i{flex:1}
+  .ruler:before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;margin-left:-.5px;background:var(--pin-line);z-index:2}
+  .ruler .pin{position:absolute;top:-3px;width:2px;height:20px;background:var(--pin-color);border-radius:1px;box-shadow:0 0 6px var(--pin-line);z-index:3}
+  .ruler-scale{display:flex;justify-content:space-between;font-size:9.5px;color:var(--faint);margin-bottom:8px}
+  .gauge-head{display:flex;align-items:baseline;gap:8px;margin-top:2px}
+  .gauge-head .glab{font-size:16px;font-weight:700}
+  .gauge-head .gval{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .gauge-head .gconf{font-size:10px;color:var(--faint);margin-left:auto}
+  .drivers{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 8px}
+  .drivers .dc{background:var(--fill-1);border:1px solid var(--line);border-radius:8px;padding:7px 8px}
+  .drivers .dc h4{font-size:10px;font-weight:600;margin:0 0 5px;letter-spacing:.4px}
+  .drivers .dc.up h4{color:var(--up-text)}
+  .drivers .dc.down h4{color:var(--good)}
+  .drivers .dc p{display:flex;justify-content:space-between;gap:6px;font-size:10px;margin:2px 0;color:var(--text-2)}
+  .drivers .dc p span{font-variant-numeric:tabular-nums;color:var(--muted)}
+  .dist{display:flex;height:8px;border-radius:4px;overflow:hidden;gap:1px;margin:11px 0 8px}
+  .dist i{display:block;height:100%}
+
+  /* indices */
+  .indices{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:4px}
+  .idx{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 10px 8px}
+  .idx .n{font-size:10px;color:var(--muted);margin-bottom:5px}
+  .idx .p{font-size:16px;font-weight:600}
+  .idx .c{font-size:10px;margin-top:2px}
+
+  /* signal card */
+  .sig{margin-top:12px}
+  .sig .top{display:flex;align-items:baseline;justify-content:space-between}
+  .sig .big{font-size:20px;font-weight:700;letter-spacing:.3px}
+  .sig .big span{font-size:11px;font-weight:400;color:var(--muted);margin-left:5px}
+  .bar{display:flex;height:7px;border-radius:6px;overflow:hidden;margin:11px 0 8px;background:var(--fill-2)}
+  .bar i{display:block;height:100%}
+  .bar .b{background:linear-gradient(90deg,var(--up),var(--up-soft))}
+  .bar .h{background:var(--bar-hold)}
+  .bar .s{background:linear-gradient(90deg,var(--down),var(--down-soft))}
+  .legend{display:flex;gap:14px;font-size:10px;color:var(--muted)}
+  .legend b{font-weight:600;margin-left:3px}
+  .radar{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  .chip{font-size:10px;color:var(--text-2);border:1px solid var(--line);border-radius:7px;padding:4px 7px;background:var(--fill-1)}
+  .chip b{color:#E9F0FA;margin-left:4px;font-variant-numeric:tabular-nums}
+
+  /* stock list */
+  .list{margin-top:4px}
+  .srow{display:flex;align-items:center;gap:10px;height:52px;border-bottom:1px solid var(--line);cursor:pointer}
+  .srow:last-child{border-bottom:0}
+  .srow .nm{flex:1;min-width:0}
+  .srow .nm b{font-size:13px;font-weight:600;display:block;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .srow .nm span{font-size:10px;color:var(--faint)}
+  .spark{width:40px;height:20px;flex:0 0 auto;opacity:.85}
+  .srow .pr{width:74px;text-align:right}
+  .srow .pr b{font-size:13px;font-weight:600;display:block}
+  .srow .pr span{font-size:10px}
+
+  /* job */
+  .job{margin-top:6px}
+  .job .jt{display:flex;justify-content:space-between;font-size:12px}
+  .job .jt b{font-weight:600}
+  .prog{height:4px;background:var(--fill-3);border-radius:4px;margin-top:9px;overflow:hidden}
+  .prog i{display:block;height:100%;width:64%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:4px;transition:width .5s}
+  .job .meta{display:flex;justify-content:space-between;font-size:10px;color:var(--faint);margin-top:6px}
+  .jobbar{position:relative;display:flex;align-items:center;gap:8px;margin-top:10px;padding:10px 12px 13px;background:rgba(0,134,201,.07);border:1px solid rgba(0,134,201,.22);border-radius:10px;cursor:pointer}
+  .jobbar b{font-size:11.5px;font-weight:600}
+  .jobbar .num{font-size:11px;margin-left:auto}
+  .jobbar .arrow{font-size:12px}
+  .jobbar .pulse{width:6px;height:6px;border-radius:50%;background:var(--accent2);box-shadow:0 0 8px var(--accent2)}
+  .jobbar .prog{position:absolute;left:0;right:0;bottom:0;height:2px;margin:0;border-radius:0;overflow:hidden}
+
+  /* docs rows */
+  .drow{display:flex;align-items:center;gap:10px;height:58px;border-bottom:1px solid var(--line);cursor:pointer}
+  .drow:last-child{border-bottom:0}
+  .ficon{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;font-size:9px;font-weight:700;letter-spacing:.4px;flex:0 0 auto}
+  .f-md{background:rgba(0,134,201,.14);color:var(--accent-text);border:1px solid rgba(0,134,201,.28)}
+  .f-xls{background:rgba(31,191,131,.12);color:var(--good);border:1px solid rgba(31,191,131,.25)}
+  .f-ppt{background:rgba(232,179,74,.12);color:var(--warn-text);border:1px solid rgba(232,179,74,.25)}
+  .f-pdf{background:rgba(245,72,79,.1);color:var(--up-text);border:1px solid rgba(245,72,79,.22)}
+  .f-mail{background:rgba(0,134,201,.12);color:var(--accent-text);border:1px solid rgba(0,134,201,.25);font-size:13px}
+  .drow .dt{flex:1;min-width:0}
+  .drow .dt b{display:block;font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .drow .dt span{font-size:10px;color:var(--faint)}
+  .arrow{color:var(--faint);font-size:14px}
+
+  /* mail banner */
+  .mail{display:flex;align-items:center;gap:10px;margin-top:6px}
+  .mail .ic{width:30px;height:30px;border-radius:8px;background:rgba(0,134,201,.1);border:1px solid rgba(0,134,201,.22);display:grid;place-items:center;color:var(--accent-text);font-size:13px}
+  .mail .t{flex:1}
+  .mail .t b{font-size:12px;display:block;font-weight:500}
+  .mail .t span{font-size:10px;color:var(--faint)}
+
+  /* watchlist screen */
+  .search{display:flex;align-items:center;gap:8px;height:38px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 11px;margin-top:2px}
+  .search input{flex:1;background:none;border:0;outline:0;color:var(--text);font-size:12px;font-family:inherit}
+  .search input::placeholder{color:var(--faint)}
+  .filters{display:flex;gap:7px;margin:12px 0 4px;overflow-x:auto;scrollbar-width:none}
+  .filters::-webkit-scrollbar{display:none}
+  .filters button{flex:0 0 auto;font-family:inherit;font-size:11px;color:var(--muted);background:var(--fill-1);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+  .filters button.on{color:var(--text);border-color:rgba(0,134,201,.5);background:rgba(0,134,201,.13)}
+  .wlhead{display:flex;justify-content:space-between;align-items:center;font-size:10px;color:var(--faint);margin:12px 2px 2px}
+
+  /* chat */
+  .chat{display:flex;flex-direction:column;gap:12px;padding-top:8px;padding-bottom:84px}
+  .bubble{max-width:86%;font-size:12.5px;line-height:1.65;padding:10px 12px;border-radius:12px}
+  .bubble.me{align-self:flex-end;background:linear-gradient(135deg,rgba(0,134,201,.9),rgba(0,150,190,.85));color:#F2FAFF;border-bottom-right-radius:4px}
+  .bubble.ai{align-self:flex-start;background:var(--panel-strong);border:1px solid var(--line);border-bottom-left-radius:4px;color:var(--text-2)}
+  .bubble.ai b{color:var(--text);font-weight:600}
+  .bubble.ai ul{margin:6px 0 0;padding-left:16px}
+  .bubble.ai li{margin:3px 0}
+  .bubble code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;background:var(--fill-3);padding:1px 4px;border-radius:4px}
+  .ctx{display:inline-flex;align-items:center;gap:6px;font-size:10px;color:var(--accent-text);background:rgba(0,134,201,.1);border:1px solid rgba(0,134,201,.22);border-radius:8px;padding:5px 8px;margin:2px 0}
+  .composer{position:absolute;left:14px;right:14px;bottom:76px;display:none;gap:8px;align-items:center;background:var(--panel-solid);border:1px solid var(--line-strong);border-radius:14px;padding:8px 8px 8px 12px;z-index:12;box-shadow:0 10px 30px var(--phone-shadow)}
+  .composer input{flex:1;background:none;border:0;outline:0;color:var(--text);font-size:12px;font-family:inherit}
+  .composer button{width:32px;height:32px;border-radius:10px;border:0;background:linear-gradient(135deg,var(--accent),#00A9C8);color:#fff;display:grid;place-items:center;cursor:pointer}
+  .composer .mic{background:var(--fill-2);border:1px solid var(--line);color:var(--muted)}
+  .composer .mic.on{color:var(--up-text);border-color:rgba(245,72,79,.4);background:rgba(245,72,79,.08)}
+  .composer .clip{background:var(--fill-2);border:1px solid var(--line);color:var(--muted)}
+  .attachstrip{position:absolute;left:14px;right:14px;bottom:126px;z-index:12;display:none;gap:6px;flex-wrap:wrap;padding:7px;border-radius:11px;border:1px solid var(--line);background:var(--panel-solid);box-shadow:0 8px 22px var(--phone-shadow)}
+  .attachstrip.on{display:flex}
+  .chipfile{display:flex;align-items:center;gap:6px;max-width:100%;padding:5px 7px;border-radius:8px;border:1px solid rgba(0,134,201,.26);background:rgba(0,134,201,.08);font-size:10px;color:var(--text-2)}
+  .chipfile b{font-weight:500;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chipfile em{font-style:normal;color:var(--faint);font-size:9px}
+  .chipfile .x{color:var(--faint);cursor:pointer;padding:0 1px}
+  .chipfile.up{opacity:.72}
+  .chipfile.err{border-color:rgba(245,72,79,.34);background:rgba(245,72,79,.07);color:var(--up-text)}
+  .chatpad{padding-bottom:70px}
+
+  /* analysis */
+  .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:4px}
+  .mode{background:linear-gradient(180deg,var(--card-top),var(--card-bottom));border:1px solid var(--line);border-radius:12px;padding:11px 10px;cursor:pointer;position:relative;overflow:hidden}
+  .mode:before{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--accent),transparent)}
+  .mode .mi{font-size:16px;margin-bottom:7px;color:var(--accent-text)}
+  .mode b{display:block;font-size:12px;font-weight:600;margin-bottom:3px}
+  .mode span{font-size:9.5px;color:var(--faint);line-height:1.4;display:block}
+  .mode .eta{margin-top:8px;font-size:9px;color:var(--accent-text);background:rgba(0,134,201,.12);border-radius:5px;padding:2px 5px;display:inline-block}
+  .hist .hrow{display:flex;align-items:center;gap:9px;height:50px;border-bottom:1px solid var(--line)}
+  .hist .hrow:last-child{border:0}
+  .dot2{width:7px;height:7px;border-radius:50%;background:var(--down);flex:0 0 auto}
+  .dot2.warn{background:var(--warn)} .dot2.mut{background:var(--faint)}
+
+  /* docs segmented */
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);background:var(--fill-2);border:1px solid var(--line);border-radius:9px;padding:3px;margin-top:4px}
+  .seg button{font-family:inherit;font-size:11px;color:var(--muted);background:none;border:0;border-radius:7px;padding:7px 0;cursor:pointer}
+  .seg button.on{background:rgba(0,134,201,.18);color:var(--text);box-shadow:inset 0 0 0 1px rgba(0,134,201,.35)}
+  .note{font-size:10px;color:var(--faint);line-height:1.6;margin:14px 2px 0}
+
+  /* stock detail overlay */
+  .detail{position:absolute;inset:0;background:var(--bg);z-index:40;transform:translateX(102%);transition:transform .28s cubic-bezier(.32,.72,.25,1);display:flex;flex-direction:column;padding-top:50px}
+  .detail.on{transform:translateX(0)}
+  .dbar{height:46px;display:flex;align-items:center;gap:8px;padding:0 12px}
+  .back{width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:var(--fill-1);display:grid;place-items:center;cursor:pointer;color:var(--text-2)}
+  .dbar .tt{flex:1;text-align:center;font-size:13px;font-weight:600}
+  .dbar .tt span{display:block;font-size:9px;color:var(--faint);font-weight:400}
+  .dbody{flex:1;overflow-y:auto;padding:0 14px 92px;scrollbar-width:none}
+  .dbody::-webkit-scrollbar{display:none}
+  .qhead{padding:4px 2px 8px}
+  .qhead .price{font-size:30px;font-weight:700;letter-spacing:-.6px;line-height:1.1}
+  .qhead .chg{font-size:12px;margin-left:6px}
+  .qhead .row2{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:11px;font-size:9.5px;color:var(--faint)}
+  .qhead .row2 b{display:block;color:var(--text-2);font-size:10.5px;font-weight:500;margin-top:2px}
+  .chartbox{height:172px;margin:6px 0 4px;position:relative}
+  #chart{width:100%;height:100%;display:block}
+  .chartcap{position:absolute;left:6px;top:4px;font-size:9px;color:var(--faint)}
+  .segs{display:grid;grid-template-columns:repeat(3,1fr);background:var(--fill-1);border:1px solid var(--line);border-radius:8px;padding:3px;margin:4px 0 12px}
+  .segs button{font-family:inherit;font-size:10.5px;color:var(--muted);background:none;border:0;padding:6px 0;border-radius:6px;cursor:pointer}
+  .segs button.on{background:rgba(0,134,201,.16);color:var(--text)}
+  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .met{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 8px}
+  .met span{font-size:9px;color:var(--faint);display:block}
+  .met b{font-size:12px;font-weight:600;display:block;margin-top:3px}
+  .ai{margin-top:12px;border:1px solid rgba(0,134,201,.28);background:linear-gradient(135deg,rgba(0,134,201,.11),var(--card-bottom))}
+  .ai .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .ai .hd b{font-size:11px;font-weight:600;color:var(--accent-text);letter-spacing:.4px}
+  .ai .sig2{font-size:18px;font-weight:700;color:var(--up-text);font-variant-numeric:tabular-nums}
+  .ai .sig2 span{font-size:10px;color:var(--muted);margin-left:3px}
+  .ai ul{margin:0;padding-left:15px;font-size:11px;line-height:1.7;color:var(--text-2)}
+  .ai li{margin:2px 0}
+  .subtabs{display:flex;gap:16px;font-size:11px;color:var(--faint);margin:16px 2px 4px}
+  .subtabs span{position:relative;cursor:pointer;padding-bottom:5px}
+  .subtabs span.on{color:var(--text);font-weight:600}
+  .subtabs span.on:after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--accent)}
+  .mini{font-size:10.5px;color:var(--text-2)}
+  .kv{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:11px}
+  .kv:last-child{border:0}
+  .kv span{color:var(--faint)}
+  .actionbar{position:absolute;left:0;right:0;bottom:0;height:74px;display:flex;gap:8px;align-items:center;padding:0 14px 10px;background:linear-gradient(180deg,rgba(0,0,0,0),var(--bg) 34%);z-index:5}
+  .actionbar button{flex:1;height:42px;border-radius:11px;border:1px solid var(--line);background:var(--fill-2);color:var(--text);font-family:inherit;font-size:12px;cursor:pointer}
+  .actionbar button.main{flex:1.4;background:linear-gradient(135deg,var(--accent),#00A6C9);border:0;color:#F4FBFF;font-weight:600}
+
+  /* sheet */
+  .scrim{position:absolute;inset:0;background:rgba(2,6,12,.6);opacity:0;pointer-events:none;transition:opacity .22s;z-index:45}
+  .scrim.on{opacity:1;pointer-events:auto}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--sheet-bg);border-top:1px solid var(--line-strong);border-radius:20px 20px 0 0;transform:translateY(105%);transition:transform .28s cubic-bezier(.32,.72,.25,1);z-index:50;padding:10px 16px 26px;max-height:76%;overflow-y:auto}
+  .sheet.on{transform:translateY(0)}
+  .grab{width:36px;height:4px;border-radius:3px;background:var(--line-strong);margin:0 auto 12px}
+  .sheet h3{font-size:14px;margin:0 0 4px}
+  .sheet .who{font-size:10px;color:var(--faint);margin-bottom:14px}
+  .set{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-size:12px}
+  .set span{color:var(--muted)}
+  .set b{font-weight:500;color:var(--text)}
+  .set .good{color:var(--good)}
+  .danger{width:100%;margin-top:16px;height:42px;border-radius:10px;border:1px solid rgba(245,72,79,.3);background:rgba(245,72,79,.08);color:var(--up-text);font-family:inherit;font-size:12px;cursor:pointer}
+
+  /* ============ 设置中心（「三」/头像打开） ============ */
+  .settings{position:absolute;inset:0;background:var(--bg);z-index:54;transform:translateX(100%);transition:transform .26s cubic-bezier(.32,.72,.25,1);display:flex;flex-direction:column;padding-top:50px}
+  .settings.on{transform:translateX(0)}
+  .sbar{height:52px;flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--nav-bg)}
+  .sbar .back{width:30px;height:30px;border:0;background:none;color:var(--text-2);display:grid;place-items:center;cursor:pointer;padding:0}
+  .sbar .back svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}
+  .sbar .tt{flex:1;font-size:15px;font-weight:600}
+  .sbar .subtt{font-size:9px;color:var(--faint);margin-left:4px;font-weight:400}
+  .sbody{flex:1;overflow-y:auto;padding:14px 14px 30px;scrollbar-width:none}
+  .sbody::-webkit-scrollbar{display:none}
+  .setpage{display:none}
+  .setpage.on{display:block}
+  .acctcard{position:relative;overflow:hidden;border:1px solid rgba(0,134,201,.28);border-radius:14px;padding:14px;background:linear-gradient(135deg,var(--acct-a),var(--acct-b) 46%,var(--acct-b))}
+  .acctcard:after{content:"";position:absolute;right:-30px;top:-40px;width:130px;height:130px;border-radius:50%;background:radial-gradient(circle,rgba(0,194,217,.18),transparent 70%)}
+  .accttop{display:flex;align-items:center;gap:11px;position:relative;z-index:1}
+  .acctav{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,var(--avatar-a),var(--avatar-b));display:grid;place-items:center;font-size:16px;font-weight:700;color:var(--avatar-text);border:1px solid var(--line-strong)}
+  .acctname{font-size:16px;font-weight:700;letter-spacing:.2px}
+  .acctmeta{font-size:10px;color:var(--text-2);margin-top:3px}
+  .plan{display:inline-block;margin-left:7px;font-size:9px;color:var(--good);border:1px solid rgba(31,191,131,.34);background:rgba(31,191,131,.08);border-radius:99px;padding:2px 6px;vertical-align:1px}
+  .acctrow{display:flex;gap:8px;margin-top:12px;position:relative;z-index:1}
+  .acctrow button{flex:1;height:32px;border-radius:9px;border:1px solid var(--line-strong);background:var(--fill-2);color:var(--text-2);font-family:inherit;font-size:11px;cursor:pointer}
+  .acctrow button.main{background:linear-gradient(135deg,var(--accent),#00A6C9);border:0;color:#F4FBFF;font-weight:600}
+  .searchbox{display:flex;align-items:center;gap:8px;margin-top:14px;height:38px;padding:0 12px;border-radius:11px;border:1px solid var(--line);background:var(--fill-1)}
+  .searchbox svg{width:15px;height:15px;stroke:#6F849C;fill:none;stroke-width:1.6}
+  .searchbox input{flex:1;border:0;outline:0;background:none;color:var(--text);font-family:inherit;font-size:12px}
+  .quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+  .quick button{height:54px;border-radius:11px;border:1px solid var(--line);background:var(--fill-1);color:var(--text-2);font-family:inherit;font-size:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer}
+  .quick button b{font-size:15px;font-weight:500;color:var(--text)}
+  .group{margin-top:18px}
+  .group h4{font-size:10px;color:var(--faint);font-weight:500;letter-spacing:.8px;margin:0 4px 6px}
+  .glist{background:var(--fill-1);border:1px solid var(--line);border-radius:12px;padding:0 13px}
+  .grow{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}
+  .grow:last-child{border-bottom:0}
+  .gicon{width:27px;height:27px;border-radius:8px;background:rgba(0,134,201,.1);border:1px solid rgba(0,134,201,.22);display:grid;place-items:center;font-size:12px;color:var(--accent-text);flex:0 0 auto}
+  .grow .gt{flex:1;min-width:0}
+  .grow b{display:block;font-size:12px;font-weight:600;color:var(--text)}
+  .grow span{display:block;font-size:10px;color:var(--faint);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .grow .ar{color:#5F7593;font-size:14px}
+  .grow .st{font-size:10px;color:var(--good);flex:0 0 auto}
+  .grow .st.warn{color:var(--warn-text)}
+  .grow .st.bad{color:var(--up-text)}
+  .setcard{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:var(--fill-1);padding:13px 14px}
+  .setcard h5{font-size:12px;margin:0 0 4px;color:var(--text)}
+  .setcard p{font-size:10.5px;line-height:1.7;color:var(--muted);margin:0}
+  .setform{margin-top:12px}
+  .setform label{display:block;font-size:10px;color:var(--faint);margin:10px 2px 5px}
+  .setform input{width:100%;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--fill-2);color:var(--text);font-family:inherit;font-size:12px;padding:0 12px;outline:0}
+  .setform button{width:100%;height:42px;margin-top:14px;border:0;border-radius:11px;background:linear-gradient(135deg,var(--accent),#00A6C9);color:#F4FBFF;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}
+  .setform .ghostbtn{background:var(--fill-2);border:1px solid var(--line);color:var(--text-2);font-weight:400}
+  .setnote{font-size:10px;line-height:1.7;color:var(--faint);margin:10px 2px 0}
+  .toggle{width:36px;height:20px;border-radius:99px;background:var(--fill-3);position:relative;flex:0 0 auto;transition:.18s}
+  .toggle:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--faint);transition:.18s}
+  .toggle.on{background:rgba(31,191,131,.3)}
+  .toggle.on:after{left:18px;background:var(--good)}
+  .seg3{display:inline-flex;border:1px solid var(--line);border-radius:8px;background:var(--fill-1);padding:2px;gap:2px}
+  .seg3 button{font-family:inherit;font-size:10px;color:var(--muted);background:none;border:0;border-radius:6px;padding:4px 7px;cursor:pointer}
+  .seg3 button.on{background:rgba(0,134,201,.16);color:var(--text)}
+  .usage{margin:12px 0 4px}
+  .usage .bar{height:9px;border-radius:5px;background:var(--fill-3);overflow:hidden;display:flex}
+  .usage .bar i{display:block;height:100%}
+  .usage .lg{display:flex;gap:12px;margin-top:8px;font-size:10px;color:var(--faint);flex-wrap:wrap}
+  .usage .lg span{display:flex;align-items:center;gap:4px}
+  .usage .lg b{width:7px;height:7px;border-radius:2px;display:inline-block}
+  .filelist{margin-top:10px;border:1px solid var(--line);border-radius:12px;background:var(--fill-1);padding:0 13px}
+  .frow{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .frow:last-child{border-bottom:0}
+  .frow .fi{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-size:9px;font-weight:700;background:rgba(0,134,201,.12);color:var(--accent-text);border:1px solid rgba(0,134,201,.25)}
+  .frow .ft{flex:1;min-width:0}
+  .frow b{display:block;font-size:11.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .frow span{display:block;font-size:9.5px;color:var(--faint);margin-top:2px}
+  .frow .ok{color:var(--good);font-size:9.5px}
+  .frow .er{color:var(--up-text);font-size:9.5px}
+  .emptybox{border:1px dashed var(--line-strong);border-radius:12px;padding:18px;text-align:center;color:var(--faint);font-size:11px;line-height:1.8;margin-top:12px}
+  .dangerzone{margin-top:20px;border-top:1px solid rgba(245,72,79,.16);padding-top:14px}
+  .dangerzone .danger{margin-top:8px}
+  .logout{width:100%;height:40px;margin-top:12px;border-radius:10px;border:1px solid var(--line-strong);background:var(--fill-1);color:var(--text-2);font-family:inherit;font-size:11.5px;cursor:pointer}
+
+  /* toast */
+  .toast{position:absolute;left:50%;bottom:88px;transform:translate(-50%,10px);background:var(--toast-bg);border:1px solid var(--line-strong);color:var(--toast-text);font-size:11px;padding:8px 12px;border-radius:9px;opacity:0;pointer-events:none;transition:.22s;z-index:70;white-space:nowrap;box-shadow:0 8px 22px var(--phone-shadow)}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+
+  /* preview */
+  .prev{position:absolute;inset:0;background:var(--bg);z-index:42;transform:translateY(100%);transition:transform .26s cubic-bezier(.32,.72,.25,1);display:flex;flex-direction:column;padding-top:50px}
+  .prev.on{transform:translateY(0)}
+  .prev .dbody{padding-top:0}
+  .mdoc{font-size:12.5px;line-height:1.75;color:var(--text-2)}
+  .mdoc h1{font-size:17px;margin:12px 0 8px}
+  .mdoc h2{font-size:14px;margin:16px 0 6px;color:var(--text)}
+  .mdoc p{margin:0 0 10px;color:var(--text-2)}
+  .mdoc table{width:100%;border-collapse:collapse;font-size:10.5px;margin:8px 0}
+  .mdoc th,.mdoc td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left}
+  .mdoc th{color:var(--faint);font-weight:500}
+  .mdoc .disc{font-size:10px;color:var(--faint);margin-top:14px}
+
+  @media (max-width:980px){ body{padding:20px} .stage{gap:0} .side{display:none} }
+  @media (max-width:440px){ .phone{width:100vw;height:100vh;border-radius:0;border:0;box-shadow:none} body{padding:0} .notch{display:none} }
+</style>
+<meta name="theme-color" content="#060D1A">
+<script>
+(function(){try{var m=localStorage.getItem('tarka.theme')||'dark';var d=m==='dark'||(m==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');}catch(e){}})();
+</script>
+</head>
+<body>
+<div class="stage">
+  <aside class="side">
+    <div class="brandline"><div class="brandmark"></div><b>TARKA · MOBILE</b></div>
+    <h1>投研移动端<br>视觉与信息架构 V1.3</h1>
+    <p class="sub">从「聊天 + 抽屉」重构为「5 Tab 数据壳」；本轮补上「三」打开的设置中心、tarka.cn 云端登录与中继票。</p>
+    <div class="k"><i></i><div><b>设置中心</b><br>账户 / 订阅 / 连接 / 文件 / 缓存 / 安全 / 通知 / 搜索，一页一组</div></div>
+    <div class="k"><i></i><div><b>三层凭据</b><br>云端会话 7 天 → 中继票 60s → 设备 token 30 天；云端 JWT 不进桌面</div></div>
+    <div class="k"><i></i><div><b>中继第一次有用户闸</b><br>票绑 user + instance；60s 过期；桌面仍验 dev_</div></div>
+    <div class="k"><i></i><div><b>文件上传</b><br>25MB 预检、进度、失败重试、我的上传只读</div></div>
+    <div class="k"><i></i><div><b>清缓存不误伤</b><br>三级清理；binding 与 Ed25519 私钥只在解绑时删</div></div>
+    <div class="k"><i></i><div><b>7 档柔性信号</b><br>±0.10 / ±0.33 / ±0.67，列表 8px 条，详情横向尺</div></div>
+    <div class="k"><i></i><div><b>首屏 1 个请求</b><br>BFF 聚合，4G 冷启动 ≤1.5s</div></div>
+    <div class="k"><i></i><div><b>桌面不可达有五态</b><br>没网 / 桌面关机 / 插件故障 / 登录过期分开说</div></div>
+    <button class="stateBtn" id="demoTheme" type="button">演示：切到浅色</button>
+    <button class="stateBtn" id="demoOff" type="button">演示：桌面端离线</button>
+    <button class="stateBtn" id="demoLogin" type="button">演示：未登录</button>
+    <div class="demo">静态视觉稿，数据为示例，不连接真实接口。<br>品牌色取自 <code>static/brand/tarka/brand.json</code>（#0086C9 / #060D1A）。</div>
+  </aside>
+
+  <div class="phone">
+    <div class="notch"></div>
+    <div class="status">
+      <span>9:41</span>
+      <span class="icons">
+        <svg viewBox="0 0 16 16"><path d="M2 12h2v2H2zM6 9h2v5H6zM10 6h2v8h-2zM14 3h2v11h-2z" fill="currentColor"/></svg>
+        <svg viewBox="0 0 16 16"><path d="M2 10a8 8 0 0 1 12 0M4 12a5 5 0 0 1 8 0M8 14h.01" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
+        <svg viewBox="0 0 24 12"><rect x="1" y="1" width="19" height="10" rx="2.5" stroke="currentColor" fill="none"/><rect x="3" y="3" width="13" height="6" rx="1.5" fill="currentColor"/><rect x="21" y="4" width="2" height="4" rx="1" fill="currentColor"/></svg>
+      </span>
+    </div>
+
+    <div class="app">
+      <div class="appbar">
+        <div class="mark"></div>
+        <div class="name">TARKA</div>
+        <div class="spacer"></div>
+        <button class="iconbtn" id="btnSearch" type="button" aria-label="全局搜索">
+          <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        </button>
+        <button class="iconbtn" id="btnMenu" type="button" aria-label="设置" aria-haspopup="menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <div class="conn"><i></i><span id="connText">中继 62ms</span></div>
+        <button class="iconbtn" id="btnTheme" type="button" aria-label="切换明暗主题">
+          <svg viewBox="0 0 24 24" id="themeIcon"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></svg>
+        </button>
+        <div class="avatar" id="avatar">研</div>
+      </div>
+
+      <div class="deskoff hidden" id="deskOff" role="status">
+        <span class="wdot"></span>
+        <div class="dt"><b>桌面端未连接</b><span>最后同步 09:31 · 直连/中继均未响应</span></div>
+        <button id="deskRetry" type="button">重试</button>
+      </div>
+
+      <div class="screens">
+        <!-- HOME -->
+        <section class="screen active" id="s-home">
+          <div class="indices">
+            <div class="idx"><div class="n">上证指数</div><div class="p num up">3412.55</div><div class="c num up">+0.62%</div></div>
+            <div class="idx"><div class="n">深证成指</div><div class="p num down">10876.2</div><div class="c num down">-0.31%</div></div>
+            <div class="idx"><div class="n">创业板指</div><div class="p num up">2198.44</div><div class="c num up">+1.05%</div></div>
+          </div>
+
+          <div class="card sig">
+            <div class="top">
+              <div class="big">今日研判<span>51 个信号 · 7 档</span></div>
+              <div class="pill hold">盘中 · 09:31</div>
+            </div>
+            <div class="dist">
+              <i style="width:3.9%;background:var(--down)"></i>
+              <i style="width:7.8%;background:var(--band-1)"></i>
+              <i style="width:11.8%;background:var(--band-2)"></i>
+              <i style="width:52.9%;background:rgba(148,166,188,.22)"></i>
+              <i style="width:11.8%;background:var(--band-4)"></i>
+              <i style="width:7.8%;background:var(--band-5)"></i>
+              <i style="width:3.9%;background:var(--up)"></i>
+            </div>
+            <div class="legend">
+              <span>看空<b class="down num">12</b></span><span>中性<b class="num">27</b></span><span>看多<b class="up num">12</b></span>
+            </div>
+            <div class="radar">
+              <div class="chip">多头强度<b>61</b></div>
+              <div class="chip">覆盖率<b>82%</b></div>
+              <div class="chip">派生占比<b>18%</b></div>
+            </div>
+          </div>
+
+          <div class="jobbar" data-go="analysis" id="homeJob">
+            <span class="pulse"></span>
+            <b>AI 研报 · 中芯国际</b>
+            <span class="num muted" id="homePct">64%</span>
+            <span class="arrow">›</span>
+            <div class="prog"><i id="homeProg" style="width:64%"></i></div>
+          </div>
+
+          <h2 class="sec">自选<span><a href="#" data-go="watchlist">全部 8 →</a></span></h2>
+          <div class="list" id="homeWatch"></div>
+
+          <h2 class="sec">收件<span><a href="#" data-go="docs">全部 →</a></span></h2>
+          <div class="card" style="padding:2px 14px">
+            <div id="homeDocs"></div>
+            <div class="drow" id="mailRow">
+              <span class="ficon f-mail">✉</span>
+              <span class="dt"><b>国泰君安 · 晨会纪要（11-26）</b><span>2 分钟前 · 邮件 · 2 封未读</span></span>
+              <span class="badge-new">2</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- WATCHLIST -->
+        <section class="screen" id="s-watchlist">
+          <div class="search">
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="#5F7593" stroke-width="1.6"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+            <input id="wlSearch" placeholder="代码或名称，如 688981 / 中芯国际">
+          </div>
+          <div class="filters">
+            <button class="on">全部 8</button><button>看多 4</button><button>中性 3</button><button>看空 1</button><button>+ 加自选</button>
+          </div>
+          <div class="wlhead"><span>最新价 · 涨跌幅</span><span>7 档信号 / 置信度</span></div>
+          <div class="list" id="wlList"></div>
+          <p class="note">口径：每标的最新一条信号（`all_dates=1&latest_per_symbol=1`），7 档由 `directionScore` 判定；老数据派生时标「派生」。</p>
+        </section>
+
+        <!-- CHAT -->
+        <section class="screen" id="s-chat">
+          <div class="chat">
+            <div class="bubble me">帮我看下中芯国际今天的量能，值不值得加自选。</div>
+            <div class="bubble ai">
+              <b>中芯国际 688981 · 52.80 (+2.11%)</b>
+              <ul>
+                <li>量比 <b>1.32</b>，成交额较 5 日均值放大 <b>1.4×</b>，属于温和放量，不是脉冲。</li>
+                <li>价格站上前高 52.10，日内回踩 51.42 未破。</li>
+                <li>风险：半导体板块拥挤度处于 <b>88 分位</b>，追高性价比一般。</li>
+              </ul>
+              结论：<b>可以加自选观察</b>，不建议在放量当天追。要不要我发起一次完整研判？
+            </div>
+            <div class="ctx">引用 · 中芯国际 688981 · AI 研判</div>
+            <div class="bubble me">发起，顺便把研报存成文档。</div>
+            <div class="bubble ai">已创建「AI 研报」任务，完成后会自动登记到文档，并在首页显示进度。</div>
+          </div>
+        </section>
+
+        <!-- ANALYSIS -->
+        <section class="screen" id="s-analysis">
+          <h2 class="sec" style="margin-top:6px">新建研判<span class="faint">选择一种</span></h2>
+          <div class="modes">
+            <div class="mode" data-run="analyze"><div class="mi">◈</div><b>AI 研判</b><span>技术 · 基本面 · 情绪</span><div class="eta">约 2 分钟</div></div>
+            <div class="mode" data-run="discuss"><div class="mi">⇄</div><b>多空对辩</b><span>多头 / 风控 / 修订 / 决策</span><div class="eta">约 4 分钟</div></div>
+            <div class="mode" data-run="research"><div class="mi">▤</div><b>AI 研报</b><span>证据链 · 可导出 PPT</span><div class="eta">约 3 分钟</div></div>
+          </div>
+
+          <h2 class="sec">运行中</h2>
+          <div id="runList"></div>
+
+          <h2 class="sec">历史</h2>
+          <div class="card hist" style="padding:2px 14px">
+            <div class="hrow"><span class="dot2"></span><div style="flex:1"><b style="font-size:12px">贵州茅台 · 多空对辩</b><div class="faint" style="font-size:10px">已完成 · 4 轮 · 11-26 08:52</div></div><span class="arrow">›</span></div>
+            <div class="hrow"><span class="dot2"></span><div style="flex:1"><b style="font-size:12px">宁德时代 · AI 研判</b><div class="faint" style="font-size:10px">已完成 · 中性观望 61% · 11-25 14:20</div></div><span class="arrow">›</span></div>
+            <div class="hrow"><span class="dot2 mut"></span><div style="flex:1"><b style="font-size:12px">药明康德 · AI 研报</b><div class="faint" style="font-size:10px">失败 · LLM 凭据缺失 · 11-25 10:02</div></div><span class="arrow">›</span></div>
+          </div>
+          <p class="note">失败不隐藏、不假装完成：原样展示内核错误（如 Missing credentials），并给「去桌面端配置」入口。</p>
+        </section>
+
+        <!-- DOCS -->
+        <section class="screen" id="s-docs">
+          <div class="seg"><button class="on">产物</button><button>知识库</button><button>邮件附件</button></div>
+          <div class="list" id="docList" style="margin-top:6px"></div>
+          <p class="note">md 本地渲染 · pdf 内嵌（服务端 Range）· xlsx/pptx 由后端转 PDF（200 / 202 转换中 / 503 改下载）。预览前先 HEAD 探状态。</p>
+        </section>
+      </div>
+
+      <div class="attachstrip" id="attachStrip"></div>
+      <form class="composer" id="chatForm">
+        <button type="button" class="clip" id="btnClip" aria-label="添加附件">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        </button>
+        <input type="file" id="fileInput" multiple hidden>
+        <input id="chatInput" placeholder="问 Athena：某只票 / 某份研报 / 某封邮件…" autocomplete="off">
+        <button type="button" class="mic" id="micBtn" aria-label="语音输入（本地）">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>
+        </button>
+        <button type="submit" aria-label="发送">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>
+        </button>
+      </form>
+
+      <nav class="nav" id="nav">
+        <button class="active" data-tab="home"><svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V10.5Z"/><path d="M9.5 21v-6h5v6"/></svg><span>首页</span></button>
+        <button data-tab="watchlist"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="18" cy="18" r="2.4"/></svg><span>自选</span></button>
+        <button data-tab="chat"><svg viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4V6Z"/><path d="M8 9h8M8 12h5"/></svg><span>对话</span><i class="dot"></i></button>
+        <button data-tab="analysis"><svg viewBox="0 0 24 24"><path d="M4 17l4-5 3 3 5-8 4 5"/><path d="M4 20h16"/></svg><span>分析</span></button>
+        <button data-tab="docs"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v4h4M9 12h6M9 16h4"/></svg><span>文档</span></button>
+      </nav>
+
+      <!-- STOCK DETAIL -->
+      <div class="detail" id="detail">
+        <div class="dbar">
+          <button class="back" id="back"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <div class="tt" id="dTitle">中芯国际<span>688981 · SSE</span></div>
+          <button class="back" id="dMore">⋯</button>
+        </div>
+        <div class="dbody">
+          <div class="qhead">
+            <div><span class="price num up" id="dPrice">52.80</span><span class="chg num up" id="dChg">+2.11%</span></div>
+            <div class="row2">
+              <div>今开<b class="num" id="dOpen">51.90</b></div>
+              <div>最高<b class="num up" id="dHigh">53.10</b></div>
+              <div>最低<b class="num down" id="dLow">51.42</b></div>
+              <div>昨收<b class="num" id="dPrev">51.71</b></div>
+            </div>
+          </div>
+
+          <div class="chartbox">
+            <canvas id="chart"></canvas>
+            <div class="chartcap" id="chartCap">分时 · 均价线</div>
+          </div>
+          <div class="segs" id="segs">
+            <button class="on" data-mode="intraday">分时</button>
+            <button data-mode="daily">日 K</button>
+            <button data-mode="weekly">周 K</button>
+          </div>
+
+          <div class="metrics">
+            <div class="met"><span>PE(TTM)</span><b class="num" id="dPe">42.1</b></div>
+            <div class="met"><span>PB</span><b class="num" id="dPb">3.8</b></div>
+            <div class="met"><span>换手</span><b class="num" id="dTo">2.1%</b></div>
+            <div class="met"><span>量比</span><b class="num" id="dVr">1.32</b></div>
+          </div>
+
+          <div class="card ai">
+            <div class="hd"><b>AI 研判 · 收盘后缓存</b><span class="derived" id="dDerived" style="display:none">派生</span></div>
+            <div class="gauge-head">
+              <span class="glab" id="dLabel">强烈看多</span>
+              <span class="gval" id="dScore">+0.79</span>
+              <span class="gconf" id="dConf">置信 84%</span>
+            </div>
+            <div class="ruler" id="dRuler" role="img" aria-label="强烈看多 方向分 +0.79 置信 84%">
+              <div class="bands">
+                <i style="background:var(--down);opacity:.72"></i>
+                <i style="background:var(--band-1);opacity:.72"></i>
+                <i style="background:var(--band-2);opacity:.72"></i>
+                <i style="background:var(--band-3);opacity:.34"></i>
+                <i style="background:var(--band-4);opacity:.72"></i>
+                <i style="background:var(--band-5);opacity:.72"></i>
+                <i style="background:var(--up);opacity:.72"></i>
+              </div>
+              <div class="pin" id="dPin" style="left:89.5%"></div>
+            </div>
+            <div class="ruler-scale"><span>强烈看空 −1</span><span>中性 0</span><span>强烈看多 +1</span></div>
+            <div class="drivers" id="dDrivers">
+              <div class="dc up"><h4>正向驱动</h4>
+                <p>北向净流入<span>+0.62</span></p>
+                <p>量能放大<span>+0.41</span></p>
+              </div>
+              <div class="dc down"><h4>利空压制</h4>
+                <p>板块拥挤<span>−0.28</span></p>
+              </div>
+            </div>
+            <ul id="dReasons">
+              <li>突破前高 52.10，量能放大 1.4×，非单日脉冲。</li>
+              <li>北向连续 3 日净流入，主力净额 +2.3 亿。</li>
+              <li>风险：板块拥挤度 88 分位，追高性价比一般。</li>
+            </ul>
+          </div>
+
+          <div class="subtabs"><span class="on">资金</span><span>财报</span><span>一致预期</span></div>
+          <div class="card" style="padding:4px 14px" id="subPanel">
+            <div class="kv"><span>主力净流入（今日）</span><b class="num up">+2.3 亿</b></div>
+            <div class="kv"><span>5 日累计</span><b class="num up">+6.1 亿</b></div>
+            <div class="kv"><span>北向持股变化</span><b class="num up">+0.42%</b></div>
+            <div class="kv"><span>数据来源</span><b>Tushare · 15:30 落库</b></div>
+          </div>
+        </div>
+        <div class="actionbar">
+          <button id="btnAdd">+ 自选</button>
+          <button class="main" id="btnRun">发起研判</button>
+        </div>
+      </div>
+
+      <!-- PREVIEW -->
+      <div class="prev" id="prev">
+        <div class="dbar">
+          <button class="back" id="prevBack"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <div class="tt" id="prevTitle">中芯国际深度研报<span>md · 09:12</span></div>
+          <button class="back">⤓</button>
+        </div>
+        <div class="dbody" id="prevBody"></div>
+      </div>
+
+      <!-- SETTINGS（「三」/头像打开的全屏设置中心） -->
+      <div class="settings" id="settings">
+        <div class="sbar">
+          <button class="back" id="setBack" type="button" aria-label="返回">
+            <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <div class="tt" id="setTitle">设置<span class="subtt">Tarka Mobile</span></div>
+          <button class="iconbtn" id="setSearchBtn" type="button" aria-label="搜索设置">
+            <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+          </button>
+        </div>
+        <div class="sbody" id="setBody">
+
+          <!-- 设置首页 -->
+          <section class="setpage on" data-page="home" id="sp-home">
+            <div class="acctcard" id="acctCard">
+              <div class="accttop">
+                <div class="acctav" id="acctAv">研</div>
+                <div>
+                  <div class="acctname" id="acctName">jumin <span class="plan" id="acctPlan">Tarka Pro</span></div>
+                  <div class="acctmeta" id="acctMeta">已登录 · 138****8000 · 2027-03-12 到期</div>
+                </div>
+              </div>
+              <div class="acctrow">
+                <button class="main" data-set="subscription" type="button">订阅与权益</button>
+                <button data-set="account" type="button">账户资料</button>
+              </div>
+            </div>
+
+            <div class="searchbox">
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+              <input id="setFilter" placeholder="搜索设置项，如 缓存 / 订阅 / 解绑">
+            </div>
+
+            <div class="quick">
+              <button type="button" data-go="chat"><b>＋</b>新对话</button>
+              <button type="button" data-go="docs"><b>▤</b>产物</button>
+              <button type="button" data-set="files"><b>▣</b>文件</button>
+              <button type="button" data-set="mail"><b>✉</b>邮件</button>
+            </div>
+
+            <div class="group" data-keywords="账户 资料 登录 退出 订阅 权益 订单 发票 兑换码">
+              <h4>账户与订阅</h4>
+              <div class="glist">
+                <div class="grow" data-set="account"><span class="gicon">人</span><span class="gt"><b>账户资料</b><span>昵称 · 手机号 · 密码 · 退出登录</span></span><span class="ar">›</span></div>
+                <div class="grow" data-set="subscription"><span class="gicon">卡</span><span class="gt"><b>订阅与权益</b><span>Tarka Pro · 剩余 108 天</span></span><span class="st">有效</span><span class="ar">›</span></div>
+              </div>
+            </div>
+
+            <div class="group" data-keywords="连接 配对 实例 中继 桌面 诊断 解绑">
+              <h4>连接与配对</h4>
+              <div class="glist">
+                <div class="grow" data-set="connection"><span class="gicon">链</span><span class="gt"><b>桌面端状态</b><span>实例 TKA-8F2C · 中继 62ms</span></span><span class="st">已连接</span><span class="ar">›</span></div>
+                <div class="grow" data-set="connection"><span class="gicon">配</span><span class="gt"><b>配对与设备</b><span>重新配对 · 解除本机绑定 · 诊断</span></span><span class="ar">›</span></div>
+              </div>
+            </div>
+
+            <div class="group" data-keywords="文件 上传 队列 缓存 存储 清理 语音">
+              <h4>文件与存储</h4>
+              <div class="glist">
+                <div class="grow" data-set="files"><span class="gicon">档</span><span class="gt"><b>我的上传</b><span>12 个 · 38MB · 只读</span></span><span class="ar">›</span></div>
+                <div class="grow" data-set="storage"><span class="gicon">存</span><span class="gt"><b>存储与缓存</b><span>本机 58.6MB · 语音 43MB</span></span><span class="ar">›</span></div>
+              </div>
+            </div>
+
+            <div class="group" data-keywords="安全 风险 登录设备 应用锁 隐私 注销">
+              <h4>安全与风险</h4>
+              <div class="glist">
+                <div class="grow" data-set="security"><span class="gicon">盾</span><span class="gt"><b>安全与风险</b><span>登录设备 2 · 应用锁 · 风险揭示</span></span><span class="ar">›</span></div>
+              </div>
+            </div>
+
+            <div class="group" data-keywords="通知 偏好 语言 主题 邮箱 免打扰">
+              <h4>通知与偏好</h4>
+              <div class="glist">
+                <div class="grow" data-set="prefs"><span class="gicon">铃</span><span class="gt"><b>通知与偏好</b><span>告警开 · 邮件开 · 免打扰关</span></span><span class="ar">›</span></div>
+              </div>
+            </div>
+
+            <div class="group" data-keywords="搜索 帮助 关于 诊断 版本">
+              <h4>帮助与关于</h4>
+              <div class="glist">
+                <div class="grow" data-set="search"><span class="gicon">搜</span><span class="gt"><b>全局搜索</b><span>标的 · 文档 · 文件 · 邮件 · 会话</span></span><span class="ar">›</span></div>
+                <div class="grow" data-set="about"><span class="gicon">i</span><span class="gt"><b>关于与诊断</b><span>2.3.0 · finance 内核 · 脱敏复制</span></span><span class="ar">›</span></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 账户 -->
+          <section class="setpage" data-page="account" id="sp-account">
+            <div id="acctLogged">
+              <div class="setcard">
+                <h5>jumin</h5>
+                <p>手机号 138****8000 · 邮箱已验证 · 实名已认证<br>Tarka Pro · 2027-03-12 到期</p>
+              </div>
+              <div class="glist" style="margin-top:12px">
+                <div class="grow"><span class="gt"><b>修改昵称 / 头像</b><span>同步到 tarka.cn 账户</span></span><span class="ar">›</span></div>
+                <div class="grow"><span class="gt"><b>修改密码</b><span>短信验证后设置</span></span><span class="ar">›</span></div>
+                <div class="grow"><span class="gt"><b>登录设备</b><span>iPhone 15 Pro · iPad · 2 台</span></span><span class="ar">›</span></div>
+                <div class="grow"><span class="gt"><b>切换账号</b><span>切换后需重新校验实例归属</span></span><span class="ar">›</span></div>
+              </div>
+              <button class="logout" id="logoutBtn" type="button">退出登录</button>
+              <p class="setnote">退出登录只清云端会话，不删除本机配对与历史；下次登录可继续使用。</p>
+            </div>
+            <div id="acctGuest" class="hidden">
+              <div class="emptybox">
+                未登录<br>
+                登录后才能经 tarka.cn 中继连接本地桌面、查看订阅与实例。
+              </div>
+              <button class="logout" data-set="login" type="button" style="border-color:rgba(0,134,201,.3);color:var(--accent-text)">登录 / 注册</button>
+              <p class="setnote">注册在 tarka.cn 网页完成；App 内不收集验证码以外的资料。</p>
+            </div>
+          </section>
+
+          <!-- 登录 -->
+          <section class="setpage" data-page="login" id="sp-login">
+            <div class="setcard">
+              <p>登录态存在 <b>.tarka.cn</b> 的 HttpOnly Cookie，7 天有效；不会写入 localStorage，也不会发给桌面端。</p>
+            </div>
+            <div class="setform">
+              <label>手机号 / 邮箱</label>
+              <input value="138 0000 8000" autocomplete="username">
+              <label>验证码</label>
+              <input placeholder="6 位验证码" autocomplete="one-time-code">
+              <button type="button" class="ghostbtn" id="sendCode">发送验证码</button>
+              <button type="button" id="doLogin">登录</button>
+              <button type="button" class="ghostbtn" data-set="register">没有账号？去 tarka.cn 注册</button>
+            </div>
+            <p class="setnote">登录只负责「你是谁、有没有权益、能连哪台」；配对仍由桌面端 6 位码 + Ed25519 完成，登录不能替代配对。</p>
+          </section>
+
+          <!-- 订阅 -->
+          <section class="setpage" data-page="subscription" id="sp-subscription">
+            <div class="setcard" style="border-color:rgba(0,134,201,.28);background:linear-gradient(135deg,var(--acct-a),var(--acct-b))">
+              <h5>Tarka Pro <span class="plan">有效</span></h5>
+              <p>到期 2027-03-12 · 剩余 108 天<br>移动端中继 · 多邮箱 · AI 研报 · 文档预览</p>
+            </div>
+            <div class="usage">
+              <div class="bar"><i style="width:38%;background:#0086C9"></i><i style="width:12%;background:#00A6C9"></i><i style="width:50%;background:var(--fill-3)"></i></div>
+              <div class="lg"><span><b style="background:#0086C9"></b>今日已用 38</span><span><b style="background:#00A6C9"></b>剩余 62</span><span>日额度 100</span></div>
+            </div>
+            <div class="glist" style="margin-top:12px">
+              <div class="grow"><span class="gt"><b>续费 / 升级</b><span>微信 / 支付宝 · 官网收银台</span></span><span class="ar">›</span></div>
+              <div class="grow"><span class="gt"><b>订单与发票</b><span>最近 3 笔 · 可下载 PDF</span></span><span class="ar">›</span></div>
+              <div class="grow"><span class="gt"><b>兑换部署码</b><span>桌面版老用户认领账户权益</span></span><span class="ar">›</span></div>
+              <div class="grow"><span class="gt"><b>恢复购买</b><span>换机后恢复订阅状态</span></span><span class="ar">›</span></div>
+            </div>
+            <p class="setnote">订阅到期后中继票返回 403 <code>not_entitled</code>，本地绑定与历史仍保留；续费后自动恢复，不需要重新配对。</p>
+          </section>
+
+          <!-- 连接与配对 -->
+          <section class="setpage" data-page="connection" id="sp-connection">
+            <div class="setcard" id="connCard">
+              <h5><span id="connState">已连接</span> · 中继 62ms</h5>
+              <p>实例 TKA-8F2C · 最后同步 09:31<br>直连 18ms（局域网） / 中继 62ms（4G）</p>
+            </div>
+            <div class="glist" style="margin-top:12px">
+              <div class="grow"><span class="gt"><b>云端账户</b><span>jumin · Tarka Pro</span></span><span class="st">已登录</span></div>
+              <div class="grow"><span class="gt"><b>当前实例</b><span>7d3a…c91f · TKA-8F2C</span></span><span class="st">已验签</span></div>
+              <div class="grow"><span class="gt"><b>中继通道</b><span>agent.tarka.cn · 票据 60s 自动续</span></span><span class="st">正常</span></div>
+              <div class="grow"><span class="gt"><b>桌面内核</b><span>finance 2.3.0 · 插件 10 个</span></span><span class="st">正常</span></div>
+            </div>
+            <div class="acctrow" style="margin-top:12px">
+              <button type="button" data-set="repair">重新配对</button>
+              <button type="button" data-set="diagnostics">连接诊断</button>
+            </div>
+            <div class="dangerzone">
+              <p class="setnote" style="margin-top:0">解除绑定会立即吊销设备 token、删除本机私钥与该实例历史；云端订阅不受影响。</p>
+              <button class="danger" id="unbind" type="button">解除本机绑定</button>
+            </div>
+          </section>
+
+          <!-- 文件 -->
+          <section class="setpage" data-page="files" id="sp-files">
+            <h2 class="sec">上传队列<span class="faint">发送前可移除</span></h2>
+            <div class="filelist">
+              <div class="frow"><span class="fi">PDF</span><span class="ft"><b>中芯国际研报.pdf</b><span>1.2MB · 上传 100%</span></span><span class="ok">✓ 待发送</span></div>
+              <div class="frow"><span class="fi">XLS</span><span class="ft"><b>自选周报.xlsx</b><span>84KB · 上传失败 · 网络中断</span></span><span class="er">重试</span></div>
+            </div>
+            <h2 class="sec">我的上传<span class="faint">桌面 inbox/ · 只读</span></h2>
+            <div class="filelist">
+              <div class="frow"><span class="fi">PDF</span><span class="ft"><b>中芯国际深度研报.pdf</b><span>1.2MB · 09:12 · 已发送</span></span><span class="ar">›</span></div>
+              <div class="frow"><span class="fi">XLS</span><span class="ft"><b>自选周报 W48.xlsx</b><span>84KB · 11-25 · 已发送</span></span><span class="ar">›</span></div>
+              <div class="frow"><span class="fi">DOC</span><span class="ft"><b>晨会纪要.docx</b><span>320KB · 11-24 · 已发送</span></span><span class="ar">›</span></div>
+              <div class="frow"><span class="fi">PNG</span><span class="ft"><b>持仓截图.png</b><span>1.8MB · 11-24 · 已发送</span></span><span class="ar">›</span></div>
+            </div>
+            <p class="setnote">单文件上限 25MB；手机端只读，删除/重命名请在桌面工作区操作。上传记录仅保存在本机，跨设备不同步。</p>
+            <button class="logout" data-set="upload" type="button" style="border-color:rgba(0,134,201,.3);color:var(--accent-text)">演示：选择文件上传</button>
+          </section>
+
+          <!-- 存储 -->
+          <section class="setpage" data-page="storage" id="sp-storage">
+            <div class="setcard">
+              <h5>本机占用 58.6 MB</h5>
+              <p>语音模型占 43MB；清理缓存不会删除账户、配对与私钥。</p>
+            </div>
+            <div class="usage">
+              <div class="bar"><i style="width:73%;background:#0086C9"></i><i style="width:5%;background:#00A6C9"></i><i style="width:6%;background:var(--good)"></i><i style="width:10%;background:var(--warn)"></i><i style="width:6%;background:var(--fill-3)"></i></div>
+              <div class="lg"><span><b style="background:#0086C9"></b>语音 43MB</span><span><b style="background:#00A6C9"></b>快照 3.2MB</span><span><b style="background:var(--good)"></b>会话 3.5MB</span><span><b style="background:var(--warn)"></b>预览 6.1MB</span></div>
+            </div>
+            <div class="glist" style="margin-top:12px">
+              <div class="grow"><span class="gt"><b>会话历史</b><span>3.5 MB · 当前实例</span></span><span class="ar">清理 ›</span></div>
+              <div class="grow"><span class="gt"><b>离线快照</b><span>3.2 MB · 24h 过期</span></span><span class="ar">清理 ›</span></div>
+              <div class="grow"><span class="gt"><b>预览 / 图片缓存</b><span>6.1 MB · 可随时重建</span></span><span class="ar">清理 ›</span></div>
+              <div class="grow"><span class="gt"><b>语音模型</b><span>43.0 MB · 删除后需重新下载</span></span><span class="ar">删除 ›</span></div>
+              <div class="grow"><span class="gt"><b>PWA 壳</b><span>1.9 MB · 下次打开更新</span></span><span class="ar">清理 ›</span></div>
+            </div>
+            <button class="logout" data-set="clearPreview" type="button">清理预览缓存（约 6MB）</button>
+            <button class="logout" data-set="clearSnap" type="button">清理离线数据（约 6.7MB）</button>
+          </section>
+
+          <!-- 安全与风险 -->
+          <section class="setpage" data-page="security" id="sp-security">
+            <h2 class="sec">登录设备<span class="faint">云端会话</span></h2>
+            <div class="glist">
+              <div class="grow"><span class="gt"><b>iPhone 15 Pro</b><span>当前设备 · 09:41 · 上海</span></span><span class="st">本机</span></div>
+              <div class="grow"><span class="gt"><b>iPad Pro</b><span>11-20 18:22 · 上海</span></span><span class="ar">退出 ›</span></div>
+            </div>
+            <h2 class="sec">本机安全</h2>
+            <div class="glist">
+              <div class="grow"><span class="gt"><b>应用锁</b><span>打开时要求 Face ID / 指纹</span></span><div class="toggle on"></div></div>
+              <div class="grow"><span class="gt"><b>隐私与权限</b><span>麦克风 · 相机（扫码）· 通知</span></span><span class="ar">›</span></div>
+            </div>
+            <div class="setcard" style="margin-top:12px">
+              <h5>风险揭示</h5>
+              <p>本应用仅用于个人投研辅助，不提供交易下单、代客理财或投资建议。行情、信号与 AI 生成内容可能延迟、缺失或出错，请独立判断并自担风险。</p>
+            </div>
+            <div class="dangerzone">
+              <button class="danger" data-set="deactivate" type="button">注销账号</button>
+              <p class="setnote">注销会同时终止订阅与实例绑定；冷静期内可恢复，逾期数据按官网政策处理。</p>
+            </div>
+          </section>
+
+          <!-- 通知与偏好 -->
+          <section class="setpage" data-page="prefs" id="sp-prefs">
+            <div class="glist">
+              <div class="grow"><span class="gt"><b>告警推送</b><span>信号触发 · 价格异动</span></span><div class="toggle on"></div></div>
+              <div class="grow"><span class="gt"><b>邮件提醒</b><span>新邮件 · 仅提醒不读正文</span></span><div class="toggle on"></div></div>
+              <div class="grow"><span class="gt"><b>任务完成</b><span>研报 / 研判 / 对辩</span></span><div class="toggle on"></div></div>
+              <div class="grow"><span class="gt"><b>免打扰</b><span>22:00–08:00 仅角标</span></span><div class="toggle"></div></div>
+            </div>
+            <h2 class="sec">偏好</h2>
+            <div class="glist">
+              <div class="grow"><span class="gt"><b>语言</b><span id="langHint">简体中文</span></span><span class="seg3" id="langSeg"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">EN</button></span></div>
+              <div class="grow"><span class="gt"><b>主题</b><span id="themeHint">跟随系统</span></span><span class="seg3" id="themeSeg"><button type="button" data-theme-mode="system">跟随</button><button type="button" data-theme-mode="light">浅色</button><button type="button" data-theme-mode="dark">深色</button></span></div>
+              <div class="grow"><span class="gt"><b>默认邮箱</b><span>国泰君安 · 工作</span></span><span class="ar">›</span></div>
+              <div class="grow"><span class="gt"><b>默认分析范围</b><span>full · 技术+基本面+情绪</span></span><span class="ar">›</span></div>
+            </div>
+            <p class="setnote">PWA 推送需「添加到主屏幕」并在系统允许通知；未接通道时开关只代表站内提醒，不承诺必达。</p>
+          </section>
+
+          <!-- 全局搜索 -->
+          <section class="setpage" data-page="search" id="sp-search">
+            <div class="searchbox">
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+              <input id="globalSearch" placeholder="标的 / 文档 / 文件 / 邮件 / 会话">
+            </div>
+            <h2 class="sec">标的<span class="faint">1 条</span></h2>
+            <div class="glist"><div class="grow"><span class="gicon">股</span><span class="gt"><b>中芯国际 688981</b><span>SSE · 52.80 +2.11%</span></span><span class="ar">›</span></div></div>
+            <h2 class="sec">文档与文件<span class="faint">3 条</span></h2>
+            <div class="glist">
+              <div class="grow"><span class="gicon">md</span><span class="gt"><b>中芯国际深度研报</b><span>产物 · 09:12 · 1.2MB</span></span><span class="ar">›</span></div>
+              <div class="grow"><span class="gicon">pdf</span><span class="gt"><b>中芯国际研报.pdf</b><span>我的上传 · 11-24 · 1.2MB</span></span><span class="ar">›</span></div>
+            </div>
+            <h2 class="sec">邮件与会话<span class="faint">2 条</span></h2>
+            <div class="glist">
+              <div class="grow"><span class="gicon">✉</span><span class="gt"><b>国泰君安 · 晨会纪要（11-26）</b><span>邮件 · 08:02 · 含中芯国际</span></span><span class="ar">›</span></div>
+              <div class="grow"><span class="gicon">话</span><span class="gt"><b>帮我看下中芯国际今天的量能</b><span>会话 · 11-26 09:18</span></span><span class="ar">›</span></div>
+            </div>
+            <p class="setnote">搜索只覆盖当前账号与当前实例；切换账号/解绑后最近搜索清空。</p>
+          </section>
+
+          <!-- 关于 -->
+          <section class="setpage" data-page="about" id="sp-about">
+            <div class="setcard">
+              <h5>Tarka Mobile 2.3.0</h5>
+              <p>桌面内核 finance 2.3.0 · 通道 agent.tarka.cn<br>实例 7d3a…c91f · 品牌 tarka</p>
+            </div>
+            <div class="glist" style="margin-top:12px">
+              <div class="grow"><span class="gt"><b>使用手册</b><span>配对 / 语音 / 文件 / 订阅</span></span><span class="ar">›</span></div>
+              <div class="grow"><span class="gt"><b>反馈问题</b><span>附脱敏诊断，不含 token</span></span><span class="ar">›</span></div>
+              <div class="grow"><span class="gt"><b>开源许可</b><span>Vosk / jsQR / 字体与图标</span></span><span class="ar">›</span></div>
+            </div>
+            <button class="logout" data-set="copyDiag" type="button">复制诊断信息（脱敏）</button>
+            <p class="setnote">诊断只含版本、实例、链路、耗时与错误码；不含 Cookie、设备 token、邮件正文。</p>
+          </section>
+        </div>
+      </div>
+
+      <div class="toast" id="toast"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 双语字典：中文|||English，逐行；text/plain 不执行 -->
+<script type="text/plain" id="i18n-en">
+上证指数|||SSE Composite
+深证成指|||SZSE Component
+创业板指|||ChiNext
+今日研判|||Today's research call
+盘中 · 09:31|||Intraday · 09:31
+看空|||Bearish
+中性|||Neutral
+看多|||Bullish
+多头强度|||Bull strength
+覆盖率|||Coverage
+派生占比|||Derived share
+全部 8 →|||All 8 →
+收件|||Inbox
+全部 →|||All →
+全部 8|||All 8
+看多 4|||Bullish 4
+中性 3|||Neutral 3
+看空 1|||Bearish 1
++ 加自选|||+ Watch
+最新价 · 涨跌幅|||Last · Change
+7 档信号 / 置信度|||7-band signal / confidence
+最新价|||Last
+涨跌幅|||Change
+自选|||Watchlist
+≈强烈看空|||≈ Strong bearish
+偏多震荡|||Mild bullish
+≈偏空震荡|||≈ Mild bearish
+温和看多|||Moderate bullish
+强烈看多|||Strong bullish
+中性观望|||Neutral
+≈中性观望|||≈ Neutral
+强烈看空|||Strong bearish
+温和看空|||Mild bearish
+温和看多 · 方向分来自研判|||Moderate bullish · score from research
+中性观望 · 由旧枚举派生，依据有限|||Neutral · derived from legacy enum, limited basis
+强烈看多 · 方向分来自研判|||Strong bullish · score from research
+强烈看空 · 由旧枚举派生，依据有限|||Strong bearish · derived from legacy enum
+偏多震荡 · 方向分来自研判|||Mild bullish · score from research
+偏空震荡 · 由旧枚举派生，依据有限|||Mild bearish · derived from legacy enum
+贵州茅台|||Kweichow Moutai
+宁德时代|||CATL
+中芯国际|||SMIC
+东方财富|||East Money
+药明康德|||WuXi AppTec
+五粮液|||Wuliangye
+比亚迪|||BYD
+中国平安|||Ping An
+今开|||Open
+最高|||High
+最低|||Low
+昨收|||Prev close
+分时 · 均价线|||Intraday · VWAP
+分时|||Intraday
+日 K|||1D
+周 K|||1W
+日 K · 前复权|||1D · adjusted
+周 K · 前复权|||1W · adjusted
+换手|||Turnover
+量比|||Vol ratio
+AI 研判 · 收盘后缓存|||AI research call · cached post-close
+派生|||Derived
+置信 84%|||84% confidence
+强烈看空 −1|||Strong bear −1
+中性 0|||Neutral 0
+强烈看多 +1|||Strong bull +1
+正向驱动|||Positive drivers
+利空压制|||Bearish pressure
+北向资金|||Northbound
+量能配合|||Volume support
+情绪修复|||Sentiment recovery
+板块拥挤|||Sector crowding
+成交额回落|||Turnover pullback
+两融放缓|||Margin slowdown
+突破前高 52.10，量能放大 1.4×，非单日脉冲。|||Broke prior high 52.10 on 1.4x volume — not a one-day spike.
+北向连续 3 日净流入，主力净额 +2.3 亿。|||Northbound inflow 3 days running; net institutional +¥230M.
+风险：板块拥挤度 88 分位，追高性价比一般。|||Risk: sector crowding at the 88th percentile; chasing here is poor value.
+资金|||Flows
+财报|||Financials
+一致预期|||Consensus
+主力净流入（今日）|||Net institutional (today)
+5 日累计|||5-day cumulative
+北向持股变化|||Northbound holdings Δ
+数据来源|||Source
+Tushare · 15:30 落库|||Tushare · stored 15:30
+营业收入（Q3）|||Revenue (Q3)
+归母净利|||Net income
+毛利率|||Gross margin
+经营现金流|||Operating cash flow
+2026E EPS|||2026E EPS
+2027E EPS|||2027E EPS
+覆盖机构|||Analysts covering
+目标价中位|||Median target
++ 自选|||+ Watch
+发起研判|||Start research
+返回|||Back
+帮我看下中芯国际今天的量能，值不值得加自选。|||Check SMIC's volume today — is it worth adding to my watchlist?
+中芯国际 688981 · 52.80 (+2.11%)|||SMIC 688981 · 52.80 (+2.11%)
+，成交额较 5 日均值放大|||; turnover is up vs the 5-day average
+，属于温和放量，不是脉冲。|||, a moderate expansion rather than a spike.
+价格站上前高 52.10，日内回踩 51.42 未破。|||Price reclaimed the prior high of 52.10; the intraday pullback held 51.42.
+风险：半导体板块拥挤度处于|||Risk: semiconductor crowding sits at the
+88 分位|||\s88th percentile
+，追高性价比一般。|||; chasing here is poor value.
+结论：|||Bottom line:\s
+可以加自选观察|||Worth watching
+，不建议在放量当天追。要不要我发起一次完整研判？|||, but don't chase on the volume day. Want a full research call?
+引用 · 中芯国际 688981 · AI 研判|||Reference · SMIC 688981 · AI research call
+发起，顺便把研报存成文档。|||Yes — and save the report as a document.
+已创建「AI 研报」任务，完成后会自动登记到文档，并在首页显示进度。|||"AI report" job created. It is filed under Documents when done, with progress on Home.
+新建研判|||New research
+选择一种|||Pick one
+AI 研判|||AI research call
+技术 · 基本面 · 情绪|||Technical · Fundamental · Sentiment
+约 2 分钟|||~2 min
+多空对辩|||Bull/bear debate
+多头 / 风控 / 修订 / 决策|||Bull / Risk / Revision / Decision
+约 4 分钟|||~4 min
+AI 研报|||AI report
+证据链 · 可导出 PPT|||Evidence chain · exportable to PPT
+约 3 分钟|||~3 min
+运行中|||Running
+证据收集 · 财务与资金流|||Gathering evidence · financials & flows
+已完成 · 已登记到文档|||Done · filed under Documents
+约 1 分钟|||~1 min
+历史|||History
+贵州茅台 · 多空对辩|||Kweichow Moutai · Bull/bear debate
+已完成 · 4 轮 · 11-26 08:52|||Done · 4 rounds · 11-26 08:52
+宁德时代 · AI 研判|||CATL · AI research call
+已完成 · 中性观望 61% · 11-25 14:20|||Done · Neutral 61% · 11-25 14:20
+药明康德 · AI 研报|||WuXi AppTec · AI report
+失败 · LLM 凭据缺失 · 11-25 10:02|||Failed · missing LLM credentials · 11-25 10:02
+没有运行中的任务。点上方任一卡片发起。|||No jobs running. Start one from a card above.
+添加附件|||Add attachment
+问 Athena：某只票 / 某份研报 / 某封邮件…|||Ask Athena: a ticker / a report / an email…
+语音输入（本地）|||Voice input (on-device)
+发送|||Send
+知识库|||Knowledge base
+邮件附件|||Mail attachments
+自选周报 W48|||Watchlist weekly W48
+收盘复盘 11-25|||Close review 11-25
+知识库 · 半导体周期位置|||Knowledge base · semiconductor cycle position
+半导体设备跟踪 W48|||Semi equipment tracker W48
+宁德时代估值模型|||CATL valuation model
+产物|||Artifacts
+我的上传|||My uploads
+贵州茅台多空对辩纪要|||Kweichow Moutai debate notes
+中芯国际深度研报|||SMIC Deep Dive
+国泰君安 · 晨会纪要（11-26）|||Guotai Junan · Morning note (11-26)
+国泰君安晨会纪要 11-26|||Guotai Junan morning note 11-26
+暂无内容|||Nothing here yet
+没有符合条件的标的。|||No matching tickers.
+结论|||Verdict
+维持「买入」判断，置信度 84%。放量突破前高，但板块拥挤度处于高位，建议分批而非一次性建仓。|||Maintain BUY at 84% confidence. Volume broke the prior high, but sector crowding is elevated — scale in rather than buying all at once.
+关键数据|||Key figures
+指标|||Metric
+当期|||Current
+环比|||QoQ
+风险|||Risk
+板块拥挤度 88 分位；海外设备交付节奏；价格战延续可能压制毛利。|||Sector crowding at the 88th percentile; overseas equipment delivery cadence; a prolonged price war could pressure margins.
+首页|||Home
+对话|||Chat
+分析|||Research
+文档|||Docs
+设置|||Settings
+已登录 · 138****8000 · 2027-03-12 到期|||Signed in · 138****8000 · expires 2027-03-12
+新对话|||New chat
+文件|||Files
+邮件|||Mail
+账户与订阅|||Account & plan
+昵称 · 手机号 · 密码 · 退出登录|||Name · phone · password · sign out
+Tarka Pro · 剩余 108 天|||Tarka Pro · 108 days left
+连接与配对|||Connection & pairing
+桌面端状态|||Desktop status
+实例 TKA-8F2C · 中继 62ms|||Instance TKA-8F2C · relay 62ms
+配对与设备|||Pairing & devices
+重新配对 · 解除本机绑定 · 诊断|||Re-pair · unpair · diagnose
+文件与存储|||Files & storage
+12 个 · 38MB · 只读|||12 files · 38MB · read-only
+存储与缓存|||Storage & cache
+本机 58.6MB · 语音 43MB|||On device 58.6MB · voice 43MB
+登录设备 2 · 应用锁 · 风险揭示|||2 devices · app lock · risk disclosure
+告警开 · 邮件开 · 免打扰关|||Alerts on · mail on · DND off
+帮助与关于|||Help & about
+标的 · 文档 · 文件 · 邮件 · 会话|||Tickers · docs · files · mail · chats
+关于与诊断|||About & diagnostics
+2.3.0 · finance 内核 · 脱敏复制|||2.3.0 · finance core · redacted copy
+通知与偏好|||Notifications & preferences
+安全与风险|||Security & risk
+全局搜索|||Global search
+手机号 138****8000 · 邮箱已验证 · 实名已认证|||138****8000 · email verified · ID verified
+Tarka Pro · 2027-03-12 到期|||Tarka Pro · expires 2027-03-12
+修改昵称 / 头像|||Edit name / avatar
+同步到 tarka.cn 账户|||Synced to your tarka.cn account
+修改密码|||Change password
+短信验证后设置|||Set after SMS verification
+登录设备|||Signed-in devices
+iPhone 15 Pro · iPad · 2 台|||iPhone 15 Pro · iPad · 2 devices
+切换账号|||Switch account
+切换后需重新校验实例归属|||Instance ownership is re-checked after switching
+退出登录|||Sign out
+退出登录只清云端会话，不删除本机配对与历史；下次登录可继续使用。|||Signing out clears the cloud session only; pairing and history stay on this phone.
+未登录|||Signed out
+登录后才能经 tarka.cn 中继连接本地桌面、查看订阅与实例。|||Sign in to reach your desktop via the tarka.cn relay, and to see your plan and instances.
+登录后才能经中继连接本地桌面|||Sign in to reach your desktop via the relay
+登录 / 注册|||Sign in / Sign up
+注册在 tarka.cn 网页完成；App 内不收集验证码以外的资料。|||Sign-up happens on tarka.cn; this app collects nothing beyond the verification code.
+登录态存在|||Your session is held in an
+的 HttpOnly Cookie，7 天有效；不会写入 localStorage，也不会发给桌面端。|||HttpOnly cookie valid for 7 days. It never touches localStorage and is never sent to the desktop.
+手机号 / 邮箱|||Phone / email
+验证码|||Verification code
+发送验证码|||Send code
+登录|||Sign in
+没有账号？去 tarka.cn 注册|||No account? Sign up on tarka.cn
+登录只负责「你是谁、有没有权益、能连哪台」；配对仍由桌面端 6 位码 + Ed25519 完成，登录不能替代配对。|||Signing in only establishes who you are, your entitlement, and which desktop you can reach. Pairing still uses the desktop's 6-digit code + Ed25519.
+6 位验证码|||6-digit code
+订阅与权益|||Plan & entitlement
+到期 2027-03-12 · 剩余 108 天|||Expires 2027-03-12 · 108 days left
+移动端中继 · 多邮箱 · AI 研报 · 文档预览|||Mobile relay · multi-mailbox · AI reports · doc preview
+今日已用 38|||Used today 38
+剩余 62|||62 left
+日额度 100|||Daily quota 100
+续费 / 升级|||Renew / upgrade
+微信 / 支付宝 · 官网收银台|||WeChat Pay / Alipay · web checkout
+订单与发票|||Orders & invoices
+最近 3 笔 · 可下载 PDF|||Last 3 · PDF download
+兑换部署码|||Redeem deploy code
+桌面版老用户认领账户权益|||Existing desktop users claim their plan here
+恢复购买|||Restore purchase
+换机后恢复订阅状态|||Restore your plan after switching phones
+订阅到期后中继票返回 403|||After the plan expires the relay returns 403
+，本地绑定与历史仍保留；续费后自动恢复，不需要重新配对。|||, but local pairing and history remain. Renewing restores access without re-pairing.
+有效|||Active
+正常|||Healthy
+已连接|||Connected
+未连接|||Disconnected
+实例 TKA-8F2C · 最后同步 09:31|||Instance TKA-8F2C · last sync 09:31
+直连 18ms（局域网） / 中继 62ms（4G）|||LAN 18ms / relay 62ms (4G)
+云端账户|||Cloud account
+已登录|||Signed in
+当前实例|||Current instance
+已验签|||Signature verified
+中继通道|||Relay channel
+agent.tarka.cn · 票据 60s 自动续|||agent.tarka.cn · ticket renews every 60s
+桌面内核|||Desktop core
+finance 2.3.0 · 插件 10 个|||finance 2.3.0 · 10 plugins
+重新配对|||Re-pair
+连接诊断|||Diagnostics
+解除绑定会立即吊销设备 token、删除本机私钥与该实例历史；云端订阅不受影响。|||Unpairing revokes the device token and deletes the local key plus this instance's history. Your cloud plan is unaffected.
+解除本机绑定|||Unpair this phone
+上传队列|||Upload queue
+发送前可移除|||Removable before sending
+1.2MB · 上传 100%|||1.2MB · 100% uploaded
+✓ 待发送|||✓ ready to send
+84KB · 上传失败 · 网络中断|||84KB · upload failed · network lost
+桌面 inbox/ · 只读|||Desktop inbox/ · read-only
+1.2MB · 09:12 · 已发送|||1.2MB · 09:12 · sent
+84KB · 11-25 · 已发送|||84KB · 11-25 · sent
+320KB · 11-24 · 已发送|||320KB · 11-24 · sent
+1.8MB · 11-24 · 已发送|||1.8MB · 11-24 · sent
+超过 25MB · 桌面端拒收|||Over 25MB · rejected by the desktop
+单文件上限 25MB；手机端只读，删除/重命名请在桌面工作区操作。上传记录仅保存在本机，跨设备不同步。|||25MB per file. Read-only on mobile — delete or rename from the desktop workspace. Upload history stays on this phone.
+本机占用 58.6 MB|||58.6 MB on this phone
+语音模型占 43MB；清理缓存不会删除账户、配对与私钥。|||The voice model takes 43MB. Clearing cache never touches your account, pairing, or private key.
+语音 43MB|||Voice 43MB
+快照 3.2MB|||Snapshot 3.2MB
+会话 3.5MB|||Chats 3.5MB
+预览 6.1MB|||Previews 6.1MB
+会话历史|||Chat history
+3.5 MB · 当前实例|||3.5 MB · current instance
+离线快照|||Offline snapshot
+3.2 MB · 24h 过期|||3.2 MB · expires in 24h
+预览 / 图片缓存|||Preview / image cache
+6.1 MB · 可随时重建|||6.1 MB · rebuildable anytime
+语音模型|||Voice model
+43.0 MB · 删除后需重新下载|||43.0 MB · re-download after deleting
+删除 ›|||Delete ›
+PWA 壳|||PWA shell
+1.9 MB · 下次打开更新|||1.9 MB · updates on next open
+清理预览缓存（约 6MB）|||Clear preview cache (~6MB)
+清理离线数据（约 6.7MB）|||Clear offline data (~6.7MB)
+云端会话|||Cloud session
+当前设备 · 09:41 · 上海|||This phone · 09:41 · Shanghai
+本机|||This phone
+11-20 18:22 · 上海|||11-20 18:22 · Shanghai
+退出 ›|||Sign out ›
+本机安全|||On-device security
+应用锁|||App lock
+打开时要求 Face ID / 指纹|||Require Face ID / fingerprint on open
+隐私与权限|||Privacy & permissions
+麦克风 · 相机（扫码）· 通知|||Microphone · camera (scan) · notifications
+风险揭示|||Risk disclosure
+本应用仅用于个人投研辅助，不提供交易下单、代客理财或投资建议。行情、信号与 AI 生成内容可能延迟、缺失或出错，请独立判断并自担风险。|||For personal research only. No order placement, no managed accounts, no investment advice. Quotes, signals, and AI output may be delayed, incomplete, or wrong — judge independently and take your own risk.
+注销账号|||Delete account
+注销会同时终止订阅与实例绑定；冷静期内可恢复，逾期数据按官网政策处理。|||Deleting ends your plan and instance binding. Recoverable during the cooling-off period; afterwards data follows the policy on our site.
+告警推送|||Alert push
+信号触发 · 价格异动|||Signal triggers · price moves
+邮件提醒|||Mail alerts
+新邮件 · 仅提醒不读正文|||New mail · alert only, no body
+任务完成|||Job finished
+研报 / 研判 / 对辩|||Reports / research / debates
+免打扰|||Do not disturb
+22:00–08:00 仅角标|||22:00–08:00 badges only
+偏好|||Preferences
+语言|||Language
+简体中文|||English
+主题|||Theme
+跟随|||Auto
+跟随系统|||Follow system
+浅色|||Light
+深色|||Dark
+默认邮箱|||Default mailbox
+国泰君安 · 工作|||Guotai Junan · Work
+默认分析范围|||Default research scope
+full · 技术+基本面+情绪|||full · technical + fundamental + sentiment
+PWA 推送需「添加到主屏幕」并在系统允许通知；未接通道时开关只代表站内提醒，不承诺必达。|||PWA push requires the app on your home screen and system permission. Without a push channel the toggle only controls in-app alerts — delivery is not guaranteed.
+标的|||Tickers
+1 条|||1 result
+文档与文件|||Docs & files
+3 条|||3 results
+产物 · 09:12 · 1.2MB|||Artifact · 09:12 · 1.2MB
+我的上传 · 11-24 · 1.2MB|||My upload · 11-24 · 1.2MB
+邮件与会话|||Mail & chats
+2 条|||2 results
+邮件 · 08:02 · 含中芯国际|||Mail · 08:02 · mentions SMIC
+帮我看下中芯国际今天的量能|||Check SMIC's volume today
+会话 · 11-26 09:18|||Chat · 11-26 09:18
+搜索只覆盖当前账号与当前实例；切换账号/解绑后最近搜索清空。|||Search covers the current account and instance only. Switching accounts or unpairing clears recent searches.
+代码或名称，如 688981 / 中芯国际|||Code or name, e.g. 688981 / SMIC
+搜索设置|||Search settings
+搜索设置项，如 缓存 / 订阅 / 解绑|||Search settings, e.g. cache / plan / unpair
+账户 资料 登录 退出 订阅 权益 订单 发票 兑换码|||account profile sign-in sign-out plan entitlement orders invoices redeem
+连接 配对 实例 中继 桌面 诊断 解绑|||connection pairing instance relay desktop diagnostics unpair
+文件 上传 队列 缓存 存储 清理 语音|||files upload queue cache storage clear voice
+安全 风险 登录设备 应用锁 隐私 注销|||security risk devices app-lock privacy delete
+通知 偏好 语言 主题 邮箱 免打扰|||notifications preferences language theme mailbox DND
+搜索 帮助 关于 诊断 版本|||search help about diagnostics version
+标的 / 文档 / 文件 / 邮件 / 会话|||tickers / docs / files / mail / chats
+桌面内核 finance 2.3.0 · 通道 agent.tarka.cn|||Desktop core finance 2.3.0 · channel agent.tarka.cn
+实例 7d3a…c91f · 品牌 tarka|||Instance 7d3a…c91f · brand tarka
+使用手册|||Handbook
+配对 / 语音 / 文件 / 订阅|||Pairing / voice / files / plan
+反馈问题|||Report an issue
+附脱敏诊断，不含 token|||Includes redacted diagnostics, no tokens
+开源许可|||Open-source licenses
+Vosk / jsQR / 字体与图标|||Vosk / jsQR / fonts & icons
+复制诊断信息（脱敏）|||Copy diagnostics (redacted)
+诊断只含版本、实例、链路、耗时与错误码；不含 Cookie、设备 token、邮件正文。|||Diagnostics contain versions, instance, route, timings, and error codes only — never cookies, device tokens, or mail bodies.
+切换明暗主题|||Toggle theme
+中继 62ms|||Relay 62ms
+桌面端未连接|||Desktop offline
+最后同步 09:31 · 直连/中继均未响应|||Last sync 09:31 · no response on LAN or relay
+· 中继 62ms|||· relay 62ms
+研|||AI
+人|||AC
+卡|||PL
+链|||LK
+配|||PR
+档|||FL
+存|||ST
+盾|||SC
+铃|||NT
+搜|||SR
+话|||CH
+股|||EQ
+已切换到深色主题|||Switched to dark theme
+已切换到浅色主题|||Switched to light theme
+本地语音 · 43MB 仅首次加载，录音不上传|||On-device voice · 43MB one-time load; audio never uploaded
+搜索或加自选（演示）|||Search or add to watchlist (demo)
+打开邮件详情（演示）|||Open mail detail (demo)
+打开邮件列表（演示）|||Open mail list (demo)
+重新配对：桌面生成 6 位码后扫码/手输|||Re-pair: generate a 6-digit code on the desktop, then scan or type it
+诊断：中继 62ms · 直连 18ms · 无降级|||Diagnostics: relay 62ms · LAN 18ms · no degradation
+跳转 https://tarka.cn/register|||Opening https://tarka.cn/register
+已清理预览缓存，释放 6.1MB|||Preview cache cleared, 6.1MB freed
+已清理离线数据，配对与私钥未动|||Offline data cleared; pairing and key untouched
+注销账号需二次确认（演示）|||Account deletion needs confirmation (demo)
+诊断信息已复制（脱敏）|||Diagnostics copied (redacted)
+已退出登录，配对与历史保留|||Signed out; pairing and history kept
+登录成功 · Tarka Pro|||Signed in · Tarka Pro
+验证码已发送（演示）|||Code sent (demo)
+演示：解绑后所有请求 401|||Demo: after unpairing all requests return 401
+正在重试…直连 / 中继均未响应|||Retrying… no response on LAN or relay
+演示：未登录|||Demo: signed out
+演示：已登录|||Demo: signed in
+演示：桌面端离线|||Demo: desktop offline
+恢复在线演示|||Demo: back online
+演示：切到浅色|||Demo: switch to light
+演示：切到深色|||Demo: switch to dark
+演示：选择文件上传|||Demo: pick a file
+Athena（演示）|||Athena (demo)
+· 已完成|||· done
+清理 ›|||Clear ›
+重试|||Retry
+账户资料|||Account profile
+北向净流入|||Northbound inflow
+量能放大|||Volume expansion
+偏空震荡|||Mild bearish
+中芯国际 688981|||SMIC 688981
+口径：每标的最新一条信号（`all_dates=1&latest_per_symbol=1`），7 档由 `directionScore` 判定；老数据派生时标「派生」。|||Latest signal per symbol (`all_dates=1&latest_per_symbol=1`); the 7 bands come from `directionScore`; legacy rows are marked "derived".
+失败不隐藏、不假装完成：原样展示内核错误（如 Missing credentials），并给「去桌面端配置」入口。|||Failures are shown as-is, never hidden or faked: the core error (e.g. Missing credentials) is displayed verbatim, with a "configure on desktop" shortcut.
+md 本地渲染 · pdf 内嵌（服务端 Range）· xlsx/pptx 由后端转 PDF（200 / 202 转换中 / 503 改下载）。预览前先 HEAD 探状态。|||md renders locally · pdf embedded via server Range · xlsx/pptx converted to PDF by the backend (200 / 202 converting / 503 fall back to download). Status is probed with HEAD before preview.
+</script>
+
+<script>
+/* ---------------- 示例数据（仅视觉稿） ---------------- */
+const stocks = {
+  '600519': {name:'贵州茅台', price:1682.00, chg:1.24, open:1662.0, high:1690.0, low:1658.2, prev:1661.4, pe:31.2, pb:8.1, to:'0.4%', vr:0.92, sig:'buy', conf:78, dir:0.44, derived:false, reasons:['批价企稳，渠道库存回落至 1.2 个月。','北向连续 2 日净买入。','风险：中秋动销低于预期。'], seed:11},
+  '300750': {name:'宁德时代', price:189.30, chg:-0.86, open:191.2, high:192.1, low:188.4, prev:190.94, pe:22.4, pb:4.0, to:'1.1%', vr:0.88, sig:'hold', conf:61, dir:0, derived:true, reasons:['储能出货环比 +12%，但价格战延续。','海外基地投产节奏待确认。','风险：锂价反弹挤压毛利。'], seed:22},
+  '688981': {name:'中芯国际', price:52.80, chg:2.11, open:51.90, high:53.10, low:51.42, prev:51.71, pe:42.1, pb:3.8, to:'2.1%', vr:1.32, sig:'buy', conf:84, dir:0.79, derived:false, reasons:['突破前高 52.10，量能放大 1.4×，非单日脉冲。','北向连续 3 日净流入，主力净额 +2.3 亿。','风险：板块拥挤度 88 分位，追高性价比一般。'], seed:33},
+  '300059': {name:'东方财富', price:14.62, chg:0.41, open:14.55, high:14.70, low:14.48, prev:14.56, pe:28.6, pb:3.1, to:'1.8%', vr:1.05, sig:'sell', conf:55, dir:-0.69, derived:true, reasons:['成交额环比回落，券商板块 beta 走弱。','两融余额增速放缓。','风险：市场情绪修复可能带来反抽。'], seed:44},
+  '603259': {name:'药明康德', price:68.10, chg:-1.02, open:68.9, high:69.1, low:67.8, prev:68.80, pe:19.8, pb:3.3, to:'0.9%', vr:0.79, sig:'hold', conf:49, dir:-0.08, derived:true, reasons:['订单能见度尚可，但地缘扰动未消。','毛利率环比持平。','风险：海外政策反复。'], seed:55},
+  '000858': {name:'五粮液', price:142.30, chg:0.85, open:141.2, high:143.0, low:140.6, prev:141.10, pe:17.6, pb:5.2, to:'0.7%', vr:1.08, sig:'hold', conf:58, dir:0.16, derived:false, reasons:['动销平稳，库存去化好于预期。','估值处于 5 年 22 分位。','风险：高端酒需求恢复偏慢。'], seed:66},
+  '002594': {name:'比亚迪', price:268.40, chg:-1.35, open:271.0, high:272.2, low:266.8, prev:272.07, pe:24.9, pb:5.8, to:'1.4%', vr:1.21, sig:'buy', conf:70, dir:0.55, derived:false, reasons:['出口销量环比 +9%，泰国基地满产。','价格战边际缓和。','风险：欧盟关税落地节奏。'], seed:77},
+  '601318': {name:'中国平安', price:58.90, chg:0.12, open:58.7, high:59.2, low:58.4, prev:58.83, pe:8.1, pb:1.0, to:'0.3%', vr:0.86, sig:'hold', conf:44, dir:-0.12, derived:true, reasons:['新单保费增速回落。','代理人产能继续改善。','风险：长端利率下行。'], seed:88}
+};
+const order = ['600519','300750','688981','300059','603259','000858','002594','601318'];
+/* 7 档：±0.10 / ±0.33 / ±0.67，实色向中性灰过渡，禁止红绿插值 */
+const BANDS = [
+  {label:'强烈看空', color:'var(--down)'},
+  {label:'温和看空', color:'var(--band-1)'},
+  {label:'偏空震荡', color:'var(--band-2)'},
+  {label:'中性观望', color:'var(--band-3)'},
+  {label:'偏多震荡', color:'var(--band-4)'},
+  {label:'温和看多', color:'var(--band-5)'},
+  {label:'强烈看多', color:'var(--up)'}
+];
+function bandOf(score){
+  if(score <= -0.67) return 0;
+  if(score <= -0.33) return 1;
+  if(score <= -0.10) return 2;
+  if(score <   0.10) return 3;
+  if(score <   0.33) return 4;
+  if(score <   0.67) return 5;
+  return 6;
+}
+function barHtml(s){
+  const score = Number(s.dir || 0), band = BANDS[bandOf(score)], w = Math.max(3, Math.abs(score)*50);
+  const left = score >= 0 ? 50 : 50 - w;
+  return `<div class="fbar" role="img" aria-label="${band.label} 方向分 ${score.toFixed(2)} 置信 ${s.conf}%"><i style="left:${left}%;width:${w}%;background:${band.color}"></i></div>`;
+}
+const docs = [
+  {id:'d1', fmt:'md', title:'中芯国际深度研报', meta:'md · 09:12 · 1.2 MB', symbol:'688981'},
+  {id:'d2', fmt:'md', title:'贵州茅台多空对辩纪要', meta:'md · 08:52 · 640 KB', symbol:'600519'},
+  {id:'d3', fmt:'xls', title:'自选周报 W48', meta:'xlsx · 11-25 · 84 KB', symbol:''},
+  {id:'d4', fmt:'ppt', title:'收盘复盘 11-25', meta:'pptx · 11-25 · 3.1 MB', symbol:''},
+  {id:'d5', fmt:'pdf', title:'知识库 · 半导体周期位置', meta:'pdf · 11-20 · 2.4 MB', symbol:''},
+  {id:'d6', fmt:'xls', title:'半导体设备跟踪 W48', meta:'xlsx · 11-24 · 96 KB', symbol:''},
+  {id:'d7', fmt:'pdf', title:'宁德时代估值模型', meta:'pdf · 11-22 · 1.8 MB', symbol:'300750'}
+];
+const mailDocs = [{id:'m1', fmt:'pdf', title:'国泰君安晨会纪要 11-26', meta:'pdf · 08:02 · 1.1 MB'}];
+
+/* ---------------- 工具 ---------------- */
+const $ = (s,el=document)=>el.querySelector(s);
+const $$ = (s,el=document)=>[...el.querySelectorAll(s)];
+const money = n => n.toFixed(2);
+const pct = n => (n>0?'+':'') + n.toFixed(2) + '%';
+const tcls = n => n>0?'up':(n<0?'down':'');
+let toastTimer;
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('on'),1800); }
+
+function spark(seed, up){
+  let r = seed*9301+49297, vals=[];
+  for(let i=0;i<18;i++){ r=(r*9301+49297)%233280; vals.push(r/233280); }
+  let v=0, pts=vals.map((x,i)=>{ v += (x-.5)*1.6 + (up?0.12:-0.12); return [i/(vals.length-1)*38+1, 10 - v*3.2]; });
+  const d = pts.map((p,i)=>`${i?'L':'M'}${p[0].toFixed(1)} ${Math.max(2,Math.min(18,p[1])).toFixed(1)}`).join('');
+  return `<svg class="spark" viewBox="0 0 40 20"><path d="${d}" fill="none" style="stroke:${up?'var(--up)':'var(--down)'}" stroke-width="1.2" opacity=".9"/></svg>`;
+}
+function stockRow(sym){
+  const s=stocks[sym], b=BANDS[bandOf(Number(s.dir||0))];
+  return `<div class="srow" data-sym="${sym}">
+    <span class="nm"><b>${s.name}</b><span>${sym}</span></span>
+    ${spark(s.seed, s.chg>=0)}
+    <span class="pr"><b class="num ${tcls(s.chg)}">${money(s.price)}</b><span class="num ${tcls(s.chg)}">${pct(s.chg)}</span></span>
+    <span class="scol" title="${b.label} · ${s.derived?'由旧枚举派生，依据有限':'方向分来自研判'}">
+      ${barHtml(s)}
+      <span class="lab"><b style="color:${b.color}">${s.derived?'≈':''}${b.label}</b><span>${s.conf}%</span></span>
+    </span>
+  </div>`;
+}
+
+/* ---------------- 列表渲染 ---------------- */
+function docRow(d){
+  return `<div class="drow" data-doc="${d.id}">
+    <span class="ficon f-${d.fmt}">${d.fmt.toUpperCase()}</span>
+    <span class="dt"><b>${d.title}</b><span>${d.meta}</span></span>
+    <span class="arrow">›</span>
+  </div>`;
+}
+$('#homeWatch').innerHTML = order.slice(0,3).map(stockRow).join('');
+$('#wlList').innerHTML = order.map(stockRow).join('');
+$('#homeDocs').innerHTML = docs.slice(0,2).map(docRow).join('');
+function renderDocList(kind){
+  const list = kind===1 ? docs.filter(d=>d.fmt==='pdf') : (kind===2 ? mailDocs : docs);
+  $('#docList').innerHTML = list.length ? list.map(docRow).join('') : '<p class="note">暂无内容</p>';
+}
+renderDocList(0);
+
+/* ---------------- Tab ---------------- */
+const screens = {home:'#s-home', watchlist:'#s-watchlist', chat:'#s-chat', analysis:'#s-analysis', docs:'#s-docs'};
+let current = 'home';
+function go(tab){
+  current = tab;
+  Object.values(screens).forEach(id=>$(id).classList.remove('active'));
+  $(screens[tab]).classList.add('active');
+  $('#chatForm').style.display = tab==='chat' ? 'flex' : 'none';
+  $$('#nav button').forEach(b=>b.classList.toggle('active', b.dataset.tab===tab));
+  if(tab==='analysis') refreshRuns();
+}
+$$('#nav button').forEach(b=>b.addEventListener('click',()=>go(b.dataset.tab)));
+$$('[data-go]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault(); if($('#settings').classList.contains('on')) closeSettings(); go(a.dataset.go);}));
+
+/* 自选筛选 */
+$$('.filters button').forEach((b,i)=>b.addEventListener('click',()=>{
+  if(i===4){ toast('搜索或加自选（演示）'); return; }
+  $$('.filters button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+  const kinds=['all','up','neutral','down'];
+  let list=order;
+  const d = s => Number(stocks[s].dir || 0);
+  if(kinds[i]==='up') list=order.filter(s=>d(s)>=0.15);
+  if(kinds[i]==='neutral') list=order.filter(s=>Math.abs(d(s))<0.15);
+  if(kinds[i]==='down') list=order.filter(s=>d(s)<=-0.15);
+  $('#wlList').innerHTML=list.length?list.map(stockRow).join(''):'<p class="note">没有符合条件的标的。</p>';
+}));
+
+/* 文档分段 */
+$$('.seg button').forEach((b,i)=>b.addEventListener('click',()=>{
+  $$('.seg button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+  renderDocList(i);
+}));
+
+/* 个股二级页签 */
+const panels = {
+  '资金': `
+    <div class="kv"><span>主力净流入（今日）</span><b class="num up">+2.3 亿</b></div>
+    <div class="kv"><span>5 日累计</span><b class="num up">+6.1 亿</b></div>
+    <div class="kv"><span>北向持股变化</span><b class="num up">+0.42%</b></div>
+    <div class="kv"><span>数据来源</span><b>Tushare · 15:30 落库</b></div>`,
+  '财报': `
+    <div class="kv"><span>营业收入（Q3）</span><b><span class="num">156.2 亿</span> <span class="up">+18.2%</span></b></div>
+    <div class="kv"><span>归母净利</span><b><span class="num">21.4 亿</span> <span class="up">+24.6%</span></b></div>
+    <div class="kv"><span>毛利率</span><b class="num">22.8% <span class="up">+1.2pct</span></b></div>
+    <div class="kv"><span>经营现金流</span><b><span class="num">38.6 亿</span> <span class="up">+9.4%</span></b></div>`,
+  '一致预期': `
+    <div class="kv"><span>2026E EPS</span><b class="num">1.42 元</b></div>
+    <div class="kv"><span>2027E EPS</span><b class="num">1.78 元</b></div>
+    <div class="kv"><span>覆盖机构</span><b class="num">18 家</b></div>
+    <div class="kv"><span>目标价中位</span><b class="num up">58.60 元</b></div>`
+};
+$$('.subtabs span').forEach(el=>el.addEventListener('click',()=>{
+  $$('.subtabs span').forEach(x=>x.classList.remove('on')); el.classList.add('on');
+  $('#subPanel').innerHTML = panels[el.textContent.trim()];
+}));
+
+/* ---------------- 个股详情 ---------------- */
+let curSym = '688981', curMode='intraday';
+function openStock(sym){
+  curSym = sym; const s = stocks[sym];
+  $('#dTitle').innerHTML = `${s.name}<span>${sym} · ${sym.startsWith('6')?'SSE':'SZSE'}</span>`;
+  $('#dPrice').textContent = money(s.price); $('#dPrice').className = 'price num ' + tcls(s.chg);
+  $('#dChg').textContent = pct(s.chg) + '   ' + (s.price-s.prev>=0?'+':'') + money(s.price-s.prev);
+  $('#dChg').className = 'chg num ' + tcls(s.chg);
+  $('#dOpen').textContent = money(s.open); $('#dHigh').textContent = money(s.high); $('#dLow').textContent = money(s.low); $('#dPrev').textContent = money(s.prev);
+  $('#dHigh').className = 'num up'; $('#dLow').className = 'num down';
+  $('#dPe').textContent = s.pe.toFixed(1); $('#dPb').textContent = s.pb.toFixed(1);
+  $('#dTo').textContent = s.to; $('#dVr').textContent = s.vr.toFixed(2);
+  const score = Number(s.dir || 0), band = BANDS[bandOf(score)];
+  $('#dLabel').textContent = band.label; $('#dLabel').style.color = band.color;
+  $('#dScore').textContent = (score>0?'+':'') + score.toFixed(2);
+  $('#dConf').textContent = `置信 ${s.conf}%`;
+  $('#dPin').style.left = (50 + score*50) + '%';
+  $('#dRuler').setAttribute('aria-label', `${band.label} 方向分 ${score.toFixed(2)} 置信 ${s.conf}%`);
+  $('#dDerived').style.display = s.derived ? '' : 'none';
+  const pos = score>=0 ? [['北向资金','+0.62'],['量能配合','+0.41']] : [['情绪修复','+0.24']];
+  const neg = score>=0 ? [['板块拥挤','−0.28']] : [['成交额回落','−0.61'],['两融放缓','−0.33']];
+  $('#dDrivers').innerHTML = `<div class="dc up"><h4>正向驱动</h4>${pos.map(x=>`<p>${x[0]}<span>${x[1]}</span></p>`).join('')}</div>
+    <div class="dc down"><h4>利空压制</h4>${neg.map(x=>`<p>${x[0]}<span>${x[1]}</span></p>`).join('')}</div>`;
+  $('#dReasons').innerHTML = s.reasons.map(r=>`<li>${r}</li>`).join('');
+  $('#detail').classList.add('on');
+  requestAnimationFrame(()=>drawChart());
+}
+$('#back').addEventListener('click',()=>$('#detail').classList.remove('on'));
+document.addEventListener('click',e=>{
+  const row = e.target.closest('.srow');
+  if(row) openStock(row.dataset.sym);
+  const doc = e.target.closest('.drow');
+  if(doc) openPreview(doc.dataset.doc);
+});
+
+/* ---------------- 图表 ---------------- */
+function rng(seed){ let s=seed; return ()=>{ s=(s*1664525+1013904223)%4294967296; return s/4294967296; }; }
+function intradayData(s){
+  const r=rng(s.seed*77+5), n=120, out=[]; let v=s.open;
+  for(let i=0;i<n;i++){
+    v += (r()-.5)*0.35 + (s.price-s.open)/n;
+    if(i>n*.72) v += (s.price-v)*0.18;
+    out.push(v);
+  }
+  out[0]=s.open; out[n-1]=s.price; return out;
+}
+function candleData(s, count){
+  const r=rng(s.seed*31+7), out=[]; let v=s.price*(1-count*0.0018);
+  for(let i=0;i<count;i++){
+    const drift=(s.price-v)*0.035;
+    const o=v, c=Math.max(0.5, v + (r()-.48)*s.price*0.028 + drift);
+    const h=Math.max(o,c)+r()*s.price*0.012, l=Math.min(o,c)-r()*s.price*0.012;
+    out.push({o,c,h,l,v:0.4+r()*1.6});
+    v=c;
+  }
+  out[count-1].c = s.price;
+  return out;
+}
+function fit(cv){
+  const dpr=Math.min(devicePixelRatio||1,2.5), w=cv.clientWidth, h=cv.clientHeight;
+  cv.width=w*dpr; cv.height=h*dpr; const ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+  return {ctx,w,h};
+}
+function themeColor(name, fallback){
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+function drawChart(){
+  const cv=$('#chart'); if(!cv || !cv.clientWidth) return;
+  const {ctx,w,h}=fit(cv); const s=stocks[curSym]; ctx.clearRect(0,0,w,h);
+  const C={up:themeColor('--up','var(--up)'), down:themeColor('--down','var(--down)'),
+           grid:themeColor('--line','rgba(255,255,255,.06)'), axis:themeColor('--muted','#8BA0BC'),
+           prev:themeColor('--pin-line','rgba(255,255,255,.18)')};
+  const padL=4,padR=44,padT=10,padB=18;
+  const iw=w-padL-padR, ih=h-padT-padB;
+  ctx.strokeStyle=C.grid; ctx.lineWidth=1;
+  for(let i=0;i<=3;i++){ const y=padT+ih*i/3; ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(w-padR,y); ctx.stroke(); }
+  if(curMode==='intraday'){
+    const data=intradayData(s);
+    const lo=Math.min(...data,s.prev), hi=Math.max(...data,s.prev);
+    const y=v=>padT+ih-(v-lo)/(hi-lo||1)*ih;
+    // prev close dashed
+    ctx.setLineDash([3,3]); ctx.strokeStyle=C.prev;
+    ctx.beginPath(); ctx.moveTo(padL,y(s.prev)); ctx.lineTo(w-padR,y(s.prev)); ctx.stroke(); ctx.setLineDash([]);
+    // area
+    const grad=ctx.createLinearGradient(0,padT,0,h); grad.addColorStop(0,'rgba(0,134,201,.28)'); grad.addColorStop(1,'rgba(0,134,201,0)');
+    ctx.beginPath(); data.forEach((v,i)=>{ const x=padL+iw*i/(data.length-1); i?ctx.lineTo(x,y(v)):ctx.moveTo(x,y(v)); });
+    ctx.lineTo(w-padR,h-padB); ctx.lineTo(padL,h-padB); ctx.closePath(); ctx.fillStyle=grad; ctx.fill();
+    // line
+    ctx.beginPath(); data.forEach((v,i)=>{ const x=padL+iw*i/(data.length-1); i?ctx.lineTo(x,y(v)):ctx.moveTo(x,y(v)); });
+    ctx.strokeStyle= s.chg>=0?C.up:C.down; ctx.lineWidth=1.6; ctx.stroke();
+    // last dot
+    const lx=padL+iw, ly=y(data[data.length-1]);
+    ctx.beginPath(); ctx.arc(lx,ly,2.4,0,Math.PI*2); ctx.fillStyle=s.chg>=0?C.up:C.down; ctx.fill();
+    // labels
+    ctx.fillStyle=C.axis; ctx.font='9px -apple-system,sans-serif'; ctx.textAlign='right';
+    ctx.fillText(hi.toFixed(2), w-3, padT+8); ctx.fillText(lo.toFixed(2), w-3, h-padB);
+    $('#chartCap').textContent='分时 · 昨收 '+money(s.prev);
+  } else {
+    const count = curMode==='daily'?52:34;
+    const bars=candleData(s,count);
+    const lo=Math.min(...bars.map(b=>b.l)), hi=Math.max(...bars.map(b=>b.h));
+    const y=v=>padT+ih-(v-lo)/(hi-lo||1)*ih;
+    const cw=iw/bars.length, body=Math.max(1.5,cw*0.62);
+    bars.forEach((b,i)=>{
+      const x=padL+cw*i+cw/2, up=b.c>=b.o;
+      ctx.strokeStyle= up?C.up:C.down;
+      ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(x,y(b.h)); ctx.lineTo(x,y(b.l)); ctx.stroke();
+      const top=y(Math.max(b.o,b.c)), bot=y(Math.min(b.o,b.c));
+      ctx.fillStyle= up?C.up:C.down;
+      ctx.fillRect(x-body/2, top, body, Math.max(1,bot-top));
+    });
+    ctx.fillStyle=C.axis; ctx.font='9px -apple-system,sans-serif'; ctx.textAlign='right';
+    ctx.fillText(hi.toFixed(2), w-3, padT+8); ctx.fillText(lo.toFixed(2), w-3, h-padB);
+    $('#chartCap').textContent = (curMode==='daily'?'日 K · 前复权':'周 K · 前复权');
+  }
+}
+$$('#segs button').forEach(b=>b.addEventListener('click',()=>{
+  $$('#segs button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+  curMode=b.dataset.mode; drawChart();
+}));
+window.addEventListener('resize',()=>{ if($('#detail').classList.contains('on')) drawChart(); });
+
+/* ---------------- 分析任务 ---------------- */
+const runs=[{id:'demo',label:'AI 研报',kind:'research',pct:64,sym:'688981'}];
+function addRun(kind){
+  const label={analyze:'AI 研判',discuss:'多空对辩',research:'AI 研报'}[kind];
+  const id='r'+Date.now();
+  runs.unshift({id,label,kind,pct:4,sym:'688981'});
+  renderRuns();
+  toast('已创建「'+label+'」· 中芯国际');
+  const timer=setInterval(()=>{
+    const r=runs.find(x=>x.id===id); if(!r){clearInterval(timer);return;}
+    r.pct=Math.min(100,r.pct+Math.random()*9+3);
+    renderRuns();
+    if(r.pct>=100){ clearInterval(timer); r.pct=100; renderRuns(); }
+  },900);
+}
+function runRow(r, compact){
+  return `<div class="card job" style="margin-top:8px">
+    <div class="jt"><b>${r.label} · 中芯国际</b><span class="num muted">${Math.round(r.pct)}%</span></div>
+    <div class="prog"><i style="width:${r.pct}%"></i></div>
+    <div class="meta"><span>${r.pct>=100?'已完成 · 已登记到文档':'证据收集 · 财务与资金流'}</span><span>${r.pct>=100?'刚刚':'约 1 分钟'}</span></div>
+  </div>`;
+}
+function renderRuns(){
+  const live=runs.filter(r=>r.pct<100);
+  $('#runList').innerHTML = live.length?live.map(r=>runRow(r)).join(''):`<p class="note" style="margin-top:0">没有运行中的任务。点上方任一卡片发起。</p>`;
+  const first=live[0]||runs[0];
+  if(first){
+    $('#homeJob').style.display='';
+    $('#homeProg').style.width=first.pct+'%';
+    $('#homeJob b').textContent=first.label+' · 中芯国际';
+    $('#homePct').textContent=Math.round(first.pct)+'%';
+  } else {
+    $('#homeJob').style.display='none';
+  }
+}
+function refreshRuns(){renderRuns();}
+$$('.mode').forEach(m=>m.addEventListener('click',()=>{ addRun(m.dataset.run); go('analysis'); }));
+$('#btnRun').addEventListener('click',()=>{ addRun('analyze'); $('#detail').classList.remove('on'); go('analysis'); });
+$('#btnAdd').addEventListener('click',()=>{ toast('已加自选：'+stocks[curSym].name); });
+$('#mailRow').addEventListener('click',()=>toast('打开邮件详情（演示）'));
+
+/* ---------------- 文档预览 ---------------- */
+function openPreview(id){
+  const d=docs.concat(mailDocs).find(x=>x.id===id); if(!d) return;
+  $('#prevTitle').innerHTML = `${d.title}<span>${d.meta}</span>`;
+  const body=$('#prevBody');
+  if(d.fmt==='md'){
+    body.innerHTML=`<div class="mdoc">
+      <h1>${d.title}</h1>
+      <p class="faint" style="font-size:10px">${d.meta} · 由桌面端 Agent 生成 · 已登记交付物</p>
+      <h2>结论</h2>
+      <p>维持「买入」判断，置信度 84%。放量突破前高，但板块拥挤度处于高位，建议分批而非一次性建仓。</p>
+      <h2>关键数据</h2>
+      <table><thead><tr><th>指标</th><th>当期</th><th>环比</th></tr></thead>
+      <tbody><tr><td>营业收入</td><td>156.2 亿</td><td>+18.2%</td></tr>
+      <tr><td>归母净利</td><td>21.4 亿</td><td>+24.6%</td></tr>
+      <tr><td>毛利率</td><td>22.8%</td><td>+1.2pct</td></tr></tbody></table>
+      <h2>风险</h2>
+      <p>板块拥挤度 88 分位；海外设备交付节奏；价格战延续可能压制毛利。</p>
+      <p class="disc">本文由 AI 生成，仅供研究参考，不构成投资建议。</p>
+    </div>`;
+  } else if(d.fmt==='xls'){
+    body.innerHTML=`<div class="card" style="margin-top:6px"><div class="row"><div class="prog" style="flex:1"><i style="width:100%"></i></div><span class="faint" style="font-size:10px">转换中</span></div>
+      <p class="note">xlsx 由后端转 PDF（202）。前端不把 /preview 直接塞 iframe，先 HEAD 探状态。</p></div>
+      <div class="card" style="margin-top:10px;padding:0;overflow:hidden">
+        <table style="width:100%;border-collapse:collapse;font-size:10.5px">
+          <tr style="background:var(--fill-2)"><th style="text-align:left;padding:8px;color:#8BA0BC;font-weight:500">标的</th><th style="text-align:right;padding:8px;color:#8BA0BC;font-weight:500">涨跌</th><th style="text-align:right;padding:8px;color:#8BA0BC;font-weight:500">信号</th></tr>
+          ${order.slice(0,4).map(s=>`<tr><td style="padding:8px;border-top:1px solid var(--line)">${stocks[s].name}</td><td style="padding:8px;text-align:right;border-top:1px solid var(--line)" class="${tcls(stocks[s].chg)}">${pct(stocks[s].chg)}</td><td style="padding:8px;text-align:right;border-top:1px solid var(--line)">${BANDS[bandOf(Number(stocks[s].dir||0))].label}</td></tr>`).join('')}
+        </table>
+      </div>`;
+  } else {
+    body.innerHTML=`<div class="card" style="margin-top:10px"><p class="mini" style="margin:0">${d.fmt==='ppt'?'pptx 已转 PDF，可翻页预览；服务端支持 Range，iOS 才能正常分页。':'PDF 内嵌预览，支持 Range 请求。'}</p></div>
+      <div class="card" style="margin-top:10px;height:320px;display:grid;place-items:center;color:#5F7593;font-size:11px">PDF 页面预览区</div>`;
+  }
+  $('#prev').classList.add('on');
+}
+$('#prevBack').addEventListener('click',()=>$('#prev').classList.remove('on'));
+
+/* ---------------- 设置中心 ---------------- */
+const SET_TITLES = {
+  home:'设置', account:'账户资料', login:'登录 tarka.cn', subscription:'订阅与权益',
+  connection:'连接与配对', files:'文件与上传', storage:'存储与缓存',
+  security:'安全与风险', prefs:'通知与偏好', search:'全局搜索', about:'关于与诊断'
+};
+let setPage = 'home';
+let loggedIn = true;
+function showSetPage(page, push){
+  setPage = page;
+  $$('.setpage').forEach(x=>x.classList.toggle('on', x.dataset.page===page));
+  $('#setTitle').innerHTML = `${SET_TITLES[page] || '设置'}<span class="subtt">Tarka Mobile</span>`;
+  $('#setBody').scrollTop = 0;
+  if(push !== false) history.replaceState(null,'','#settings-'+page);
+}
+function openSettings(page){
+  $('#settings').classList.add('on');
+  $('#btnMenu').setAttribute('aria-expanded','true');
+  showSetPage(page || 'home');
+}
+function closeSettings(){
+  $('#settings').classList.remove('on');
+  $('#btnMenu').setAttribute('aria-expanded','false');
+  showSetPage('home', false);
+}
+function setLogged(v){
+  loggedIn = v;
+  $('#acctLogged').classList.toggle('hidden', !v);
+  $('#acctGuest').classList.toggle('hidden', v);
+  $('#acctName').innerHTML = v ? 'jumin <span class="plan">Tarka Pro</span>' : '未登录';
+  $('#acctMeta').textContent = v ? '已登录 · 138****8000 · 2027-03-12 到期' : '登录后才能经中继连接本地桌面';
+  $('#acctAv').textContent = v ? '研' : '?';
+  $('#avatar').textContent = v ? '研' : '?';
+  if(!v && setPage!=='login') showSetPage('login');
+}
+
+$('#btnMenu').addEventListener('click', ()=>openSettings('home'));
+$('#avatar').addEventListener('click', ()=>openSettings('account'));
+$('#btnSearch').addEventListener('click', ()=>openSettings('search'));
+$('#setSearchBtn').addEventListener('click', ()=>showSetPage('search'));
+$('#setBack').addEventListener('click', ()=>{ setPage==='home' ? closeSettings() : showSetPage('home'); });
+
+$$('[data-set]').forEach(el=>el.addEventListener('click', ()=>{
+  const action = el.dataset.set;
+  if(SET_TITLES[action]){ showSetPage(action); return; }
+  if(action==='mail'){ toast('打开邮件列表（演示）'); return; }
+  if(action==='repair'){ toast('重新配对：桌面生成 6 位码后扫码/手输'); return; }
+  if(action==='diagnostics'){ toast('诊断：中继 62ms · 直连 18ms · 无降级'); return; }
+  if(action==='register'){ toast('跳转 https://tarka.cn/register'); return; }
+  if(action==='upload'){ $('#fileInput').click(); return; }
+  if(action==='clearPreview'){ toast('已清理预览缓存，释放 6.1MB'); return; }
+  if(action==='clearSnap'){ toast('已清理离线数据，配对与私钥未动'); return; }
+  if(action==='deactivate'){ toast('注销账号需二次确认（演示）'); return; }
+  if(action==='copyDiag'){ toast('诊断信息已复制（脱敏）'); return; }
+}));
+
+$('#logoutBtn').addEventListener('click', ()=>{ setLogged(false); toast('已退出登录，配对与历史保留'); });
+$('#doLogin').addEventListener('click', ()=>{ setLogged(true); showSetPage('home'); toast('登录成功 · Tarka Pro'); });
+$('#sendCode').addEventListener('click', ()=>toast('验证码已发送（演示）'));
+$('#unbind').addEventListener('click', ()=>{ closeSettings(); toast('演示：解绑后所有请求 401'); });
+$('#setFilter').addEventListener('input', e=>{
+  const q = e.target.value.trim().toLowerCase();
+  $$('#sp-home .group').forEach(g=>{
+    const txt = ((g.dataset.keywords||'') + g.textContent).toLowerCase();
+    g.classList.toggle('hidden', !!q && !txt.includes(q));
+  });
+});
+$('#globalSearch').addEventListener('keydown', e=>{ if(e.key==='Enter') toast('全局搜索（演示）：'+e.target.value); });
+$('#demoLogin').addEventListener('click', ()=>{
+  setLogged(!loggedIn);
+  $('#demoLogin').textContent = loggedIn ? '演示：未登录' : '演示：已登录';
+  if(loggedIn) openSettings('account'); else openSettings('login');
+});
+
+/* ---------------- 上传（演示） ---------------- */
+let uploadSeq = 0;
+function addChip(file){
+  const strip = $('#attachStrip');
+  strip.classList.add('on');
+  const id = 'up'+(++uploadSeq);
+  const size = file.size ? (file.size/1024/1024).toFixed(1)+'MB' : '—';
+  const chip = document.createElement('div');
+  chip.className = 'chipfile up';
+  chip.id = id;
+  chip.innerHTML = `<b>${file.name}</b><em>${size} · 0%</em><span class="x">×</span>`;
+  strip.appendChild(chip);
+  chip.querySelector('.x').addEventListener('click', ()=>{
+    chip.remove();
+    if(!strip.children.length) strip.classList.remove('on');
+  });
+  if(file.size > 25*1024*1024){
+    chip.className = 'chipfile err';
+    chip.querySelector('em').textContent = '超过 25MB · 桌面端拒收';
+    return;
+  }
+  let pct = 0;
+  const timer = setInterval(()=>{
+    pct = Math.min(100, pct + Math.random()*18 + 4);
+    if(pct >= 100){
+      clearInterval(timer);
+      chip.className = 'chipfile';
+      chip.querySelector('em').textContent = size + ' · 已完成';
+    } else {
+      chip.querySelector('em').textContent = size + ' · ' + Math.round(pct) + '%';
+    }
+  }, 260);
+}
+$('#btnClip').addEventListener('click', ()=>$('#fileInput').click());
+$('#fileInput').addEventListener('change', ()=>{
+  const files = Array.from($('#fileInput').files || []);
+  $('#fileInput').value = '';
+  files.slice(0,5).forEach(addChip);
+  if(files.length) toast(`已加入上传队列 ${Math.min(files.length,5)} 个`);
+});
+
+/* ---------------- 对话（演示） ---------------- */
+$('#chatForm').addEventListener('submit', e=>{
+  e.preventDefault();
+  const v=$('#chatInput').value.trim(); if(!v) return;
+  const chat=$('#s-chat .chat');
+  const me=document.createElement('div'); me.className='bubble me'; me.textContent=v; chat.appendChild(me);
+  $('#chatInput').value='';
+  setTimeout(()=>{
+    const ai=document.createElement('div'); ai.className='bubble ai';
+    ai.innerHTML='<b>Athena（演示）</b><br>这里会走 <code>chat/stream</code> 的 SSE。<br>真实回复会带工具调用、行情快照与引用来源；视觉稿只演示气泡样式。';
+    chat.appendChild(ai);
+    $('#s-chat').scrollTop=$('#s-chat').scrollHeight;
+  },700);
+});
+
+/* ---------------- 连接态 / 语音（演示） ---------------- */
+const appShell = document.querySelector('.app');
+let offDemo = false;
+function setOffDemo(v){
+  offDemo = v;
+  appShell.classList.toggle('off', v);
+  $('#deskOff').classList.toggle('hidden', !v);
+  $('.conn').classList.toggle('warn', v);
+  $('#connText').textContent = v ? '未连接' : '中继 62ms';
+  const btn = $('#demoOff');
+  btn.textContent = v ? '恢复在线演示' : '演示：桌面端离线';
+  btn.classList.toggle('on', v);
+}
+$('#demoOff').addEventListener('click', () => setOffDemo(!offDemo));
+$('#deskRetry').addEventListener('click', () => toast('正在重试…直连 / 中继均未响应'));
+$('#micBtn').addEventListener('click', () => {
+  toast('本地语音 · 43MB 仅首次加载，录音不上传');
+});
+
+/* ---------------- 明暗主题 ---------------- */
+const THEME_KEY = 'tarka.theme';
+const prefersDark = () => !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+const themeMode = () => localStorage.getItem(THEME_KEY) || 'dark';
+const isDark = mode => mode === 'dark' || (mode === 'system' && prefersDark());
+const SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>';
+const MOON = '<path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/>';
+function applyTheme(mode, announce){
+  localStorage.setItem(THEME_KEY, mode);
+  const dark = isDark(mode);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if(meta) meta.setAttribute('content', dark ? '#060D1A' : '#F6F9FD');
+  const icon = $('#themeIcon');
+  if(icon) icon.innerHTML = dark ? SUN : MOON;
+  const hint = $('#themeHint');
+  if(hint) hint.textContent = mode === 'system' ? '跟随系统' : (dark ? '深色' : '浅色');
+  $$('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.themeMode === mode));
+  const side = $('#demoTheme');
+  if(side) side.textContent = dark ? '演示：切到浅色' : '演示：切到深色';
+  if($('#detail')?.classList.contains('on')) drawChart();
+  if(announce) toast(dark ? '已切换到深色主题' : '已切换到浅色主题');
+}
+$('#btnTheme').addEventListener('click', () => applyTheme(isDark(themeMode()) ? 'light' : 'dark', true));
+$$('#themeSeg button').forEach(b => b.addEventListener('click', () => applyTheme(b.dataset.themeMode, true)));
+$('#demoTheme').addEventListener('click', () => applyTheme(isDark(themeMode()) ? 'light' : 'dark', true));
+if(window.matchMedia){
+  const mq = matchMedia('(prefers-color-scheme: dark)');
+  if(mq.addEventListener) mq.addEventListener('change', () => { if(themeMode() === 'system') applyTheme('system'); });
+}
+applyTheme(themeMode(), false);
+const qTheme = new URLSearchParams(location.search).get('theme');
+if(qTheme) applyTheme(qTheme === 'light' ? 'light' : 'dark', false);
+
+/* ---------------- 双语（zh-CN / en-US） ----------------
+   · 字典在 #i18n-en（text/plain，中文|||English 逐行）
+   · DOM 文本与 placeholder/title/aria-label 走「原文缓存 + 翻译」，
+     切回中文时逐节点还原，不重建页面，因此 Tab / 滚动 / 详情页 / 草稿全部保留
+   · 新渲染的节点由 MutationObserver 兜底翻译（只观察 childList，不观察
+     characterData，翻译本身不会触发自己）
+   · 数字与单位按规范换算：亿 → M/B，万 → K/RMB，不出现 yi / wan        */
+const LANG_KEY = 'tarka.lang';
+let currentLang = localStorage.getItem(LANG_KEY) || 'zh';
+const langMode = () => currentLang;
+let EN_MAP = null, langObserver = null, langBusy = false;
+
+function enDict() {
+  if (EN_MAP) return EN_MAP;
+  const el = document.getElementById('i18n-en');
+  const map = new Map();
+  (el ? el.textContent : '').split('\n').forEach((line) => {
+    const i = line.indexOf('|||');
+    if (i > 0) {
+      const zh = line.slice(0, i).trim();
+      // \s 表示「这里要一个空格」：中文分句节点拼接时英文比中文多空格，尾巴上的空格不能 trim 掉
+      const en = line.slice(i + 3).replace(/\r$/, '').replace(/\\s/g, ' ');
+      if (zh && en.trim()) map.set(zh, en);
+    }
+  });
+  EN_MAP = map;
+  return map;
+}
+
+function cnMoney(sign, n, unit) {
+  const v = n * unit;
+  const s = sign === '−' ? '-' : sign;
+  if (v >= 1e9) return s + '¥' + (v / 1e9).toFixed(2) + 'B';
+  if (v >= 1e6) return s + '¥' + Math.round(v / 1e6) + 'M';
+  if (v >= 1e4) return s + '¥' + Math.round(v / 1e4) + 'K';
+  return s + '¥' + v;
+}
+
+const LANG_RULES = [
+  [/^(\d+) 个信号 · (\d+) 档$/, (m) => m[1] + ' signals · ' + m[2] + ' bands'],
+  [/^置信 (\d+)%$/, (m) => m[1] + '% confidence'],
+  [/^(.+?) 方向分 ([-+−]?[\d.]+) 置信 (\d+)%$/, (m) => tr(m[1]) + ' · score ' + m[2] + ' · ' + m[3] + '% conf.'],
+  [/^(\d+) 分钟前 · 邮件 · (\d+) 封未读$/, (m) => m[1] + ' min ago · Mail · ' + m[2] + ' unread'],
+  [/^(\d+) 封未读$/, (m) => m[1] + ' unread'],
+  [/^约 (\d+) 分钟$/, (m) => '~' + m[1] + ' min'],
+  [/^(\d+) 条$/, (m) => m[1] + (m[1] === '1' ? ' result' : ' results')],
+  [/^([+\-−]?)([\d.]+) 亿$/, (m) => cnMoney(m[1], parseFloat(m[2]), 1e8)],
+  [/^([+\-−]?)([\d.]+) 万$/, (m) => cnMoney(m[1], parseFloat(m[2]), 1e4)],
+  [/^([\d.]+) 元$/, (m) => '¥' + m[1]],
+  [/^(\d+) 家$/, (m) => m[1] + ' analysts'],
+  [/^已创建「(.+?)」· (.+)$/, (m) => 'Created "' + tr(m[1]) + '" · ' + tr(m[2])],
+  [/^已加自选：(.+)$/, (m) => 'Added to watchlist: ' + tr(m[1])],
+  [/^已加入上传队列 (\d+) 个$/, (m) => 'Added ' + m[1] + (m[1] === '1' ? ' file' : ' files') + ' to the upload queue'],
+  [/^全局搜索（演示）：(.*)$/, (m) => 'Global search (demo): ' + m[1]],
+  [/^分时 · 昨收 (.+)$/, (m) => 'Intraday · prev close ' + m[1]],
+  [/^(.+?) · 由桌面端 Agent 生成 · 已登记交付物$/, (m) => m[1] + ' · generated by the desktop agent · filed as an artifact'],
+  [/^(.+?) · 中芯国际$/, (m) => tr(m[1]) + ' · SMIC'],
+];
+
+function tr(s) {
+  if (!s) return s;
+  const hit = enDict().get(s);
+  if (hit) return hit;
+  for (const [re, fn] of LANG_RULES) {
+    const m = s.match(re);
+    if (m) return fn(m);
+  }
+  return s;
+}
+
+const LANG_SKIP = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1 };
+const LANG_ATTRS = ['placeholder', 'title', 'aria-label'];
+
+function langTextNodes(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  const out = [];
+  let n;
+  while ((n = walker.nextNode())) out.push(n);
+  return out;
+}
+
+function applyLang(lang, announce, persist) {
+  const toEn = lang === 'en';
+  currentLang = lang;
+  if (persist !== false) localStorage.setItem(LANG_KEY, lang);
+  document.documentElement.lang = toEn ? 'en-US' : 'zh-CN';
+
+  langTextNodes(document.body).forEach((n) => {
+    const p = n.parentNode;
+    if (!p || LANG_SKIP[p.nodeName]) return;
+    if (p.id === 'langHint') return;   // 语言名由下面单独设置，不进翻译回路
+    const cur = n.nodeValue;
+    if (!cur || !cur.trim()) return;
+    if (n.__zh === undefined || (n.__set !== undefined && cur !== n.__set)) n.__zh = cur;
+    const zh = n.__zh;
+    const t = zh.trim();
+    const i = zh.indexOf(t);
+    const out = i + t.length > 0 ? zh.slice(0, i) + (toEn ? tr(t) : t) + zh.slice(i + t.length) : zh;
+    if (cur !== out) n.nodeValue = out;
+    n.__set = out;
+  });
+
+  document.querySelectorAll('[placeholder],[title],[aria-label]').forEach((el) => {
+    LANG_ATTRS.forEach((a) => {
+      const cur = el.getAttribute(a);
+      if (!cur || !cur.trim()) return;
+      el.__zhAttr = el.__zhAttr || {};
+      el.__setAttr = el.__setAttr || {};
+      if (el.__zhAttr[a] === undefined || (el.__setAttr[a] !== undefined && cur !== el.__setAttr[a])) el.__zhAttr[a] = cur;
+      const out = toEn ? tr(el.__zhAttr[a]) : el.__zhAttr[a];
+      if (cur !== out) el.setAttribute(a, out);
+      el.__setAttr[a] = out;
+    });
+  });
+
+  $$('#langSeg button').forEach((b) => b.classList.toggle('on', b.dataset.lang === lang));
+  const hint = $('#langHint');
+  if (hint) hint.textContent = toEn ? 'English' : '简体中文';
+  if (announce) toast(toEn ? 'Switched to English' : '已切换到简体中文');
+}
+
+/* 新渲染节点兜底：只观察 childList；翻译期间断开，避免自触发 */
+function watchLang() {
+  if (langObserver || typeof MutationObserver === 'undefined') return;
+  langObserver = new MutationObserver(() => {
+    if (langBusy || langMode() !== 'en') return;
+    langBusy = true;
+    (window.requestAnimationFrame || setTimeout)(() => {
+      applyLang('en', false);
+      langBusy = false;
+    });
+  });
+  langObserver.observe(document.body, { childList: true, subtree: true });
+}
+
+/* ---------------- 初始 ---------------- */
+renderRuns();
+const h = location.hash.replace('#','');
+if(h==='settings'){ openSettings('home'); }
+else if(h.startsWith('settings-')){ openSettings(h.replace('settings-','')); }
+else if(h==='login'){ openSettings('login'); }
+else if(h==='stock'){ go('watchlist'); openStock('688981'); }
+else if(h==='offline'){ go('home'); setOffDemo(true); }
+else if(screens[h]){ go(h); }
+setTimeout(()=>{ if($('#detail').classList.contains('on')) drawChart(); },100);
+
+/* 语言：URL ?lang= 只影响本次预览（不落盘），设置页里的选择才持久化 */
+const qLang = new URLSearchParams(location.search).get('lang');
+const startLang = (qLang === 'en' || qLang === 'zh') ? qLang : langMode();
+applyLang(startLang, false, qLang !== 'en' && qLang !== 'zh');
+$$('#langSeg button').forEach(b => b.addEventListener('click', () => applyLang(b.dataset.lang, true)));
+watchLang();
+</script>
+</body>
+</html>
