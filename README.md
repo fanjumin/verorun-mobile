@@ -252,3 +252,24 @@ python tools/prepare_asr_assets.py                  # 没有则下载
 > 坑：品牌配置里的 `background_color` 是 PWA 启动图底色，很多品牌给的是深色（例如
 > `#060D1A`）。不能直接把它赋给 `--bg`——浅色主题会变成深底 + 深字，整页读不了。
 > 现在只取 7% 混进白底（`--bg-light`），保留色相又不丢对比度。
+
+## 十五、Android 壳与命名规范
+
+`android/` 是 WebView 壳（`build.py` 单脚本构建，无 gradle）：品牌首屏 `home_url`
+替换进 `MainActivity.java`，摄像头/麦克风权限、扫码、ASR 资源拦截（`/m/asr/*` 走
+壳内 assets）都在壳层完成。页面本身仍由桌面端/服务器的 `/m/` 下发，壳只管加载。
+
+**命名铁律（2026-11-25 用户裁决）**：文件/目录/标识符里出现品牌名，**只允许出现在
+真正品牌专属的产物上**；中性、跨品牌复用的东西必须用中性的、开发者一看就懂的名称。
+
+| 东西 | 能否带品牌名 | 示例 |
+| --- | --- | --- |
+| 品牌目录 `brands/<id>` | ✅（内容就是该品牌的） | `brands/tarka/` |
+| 品牌变体目录 | ✅ 品牌名 + 中性用途后缀 | `brands/tarka.lan-test/`（LAN 直连测试通道） |
+| 包名 / keystore | ✅（按包名即按品牌） | `cn.tarka.agent`、`android/keys/<package>.keystore` |
+| 品牌 APK 产物 | ✅ | `android/dist/tarka-1.0.0-lan-test.apk` |
+| 跨品牌代码/脚本/资源 | ❌ 必须中性 | `build.py`、`MainActivity.java`、`src/`、`android/keys/` |
+
+品牌变体目录命名格式：`brands/<品牌id>.<用途>`（用途用中性的英文短词：
+`lan-test` / `beta` / `store`…）。禁止出现「品牌名 + 模糊词」的组合
+（如 `-local`、`-new`、`-final`）——半年后没人知道它是干嘛的。

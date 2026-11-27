@@ -62,7 +62,6 @@ const API = {
   artifactText: (id) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/text`,
   artifactPreview: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/preview/${encodeURIComponent(fmt)}`,
   artifactDownload: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/download/${encodeURIComponent(fmt)}`,
-  authProbe: '/admin/agent-matrix/chat/history',
   login: '/admin/login?redirect=%2Fm%2F',
 };
 
@@ -2434,16 +2433,6 @@ function isTerminalAuthError(code) {
   return /not active|re-?pair/i.test(s);
 }
 
-async function checkAuth() {
-  try {
-    const res = await apiFetch(API.authProbe, { headers: { Accept: 'application/json' } });
-    return res.status !== 401 && res.status !== 403;
-  } catch (_) {
-    // 网络异常不代表未登录，交给后续请求报错
-    return true;
-  }
-}
-
 /* ---------------- 配对页 ---------------- */
 
 function defaultDeviceName() {
@@ -3591,16 +3580,11 @@ async function boot() {
     return;
   }
 
-  // 未绑定：管理员 cookie 仍有效就走旧路径（兼容一个版本），否则要求配对
-  const legacy = await checkAuth();
-  if (legacy) {
-    // 同源直连：没有绑定记录，但页面本身就在桌面端的服务里
-    runtime.conn.transition(CONN.DIRECT, {
-      via: 'direct', base: location.origin, latency: 0, reason: 'same_origin',
-    });
-    enterApp();
-    return;
-  }
+  // 未绑定：一律配对（2026-11-27 裁决，废除「管理员 cookie 同源旧路径」）。
+  // 该兼容写于 PWA 由桌面端托管的假设下；现在 PWA 由服务器托管，同源 =
+  // 服务器实例 ≠ 用户的桌面端——cookie 探测一旦通过，会话会静默打到
+  // 服务器的客服 Agent（品牌/人设完全错位），违反本文件头「不静默连到
+  // 别的实例」的铁律。配对是唯一入口；管理后台请用浏览器，不要用 App。
   await setupPairing();
   showPair('');
 }

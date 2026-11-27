@@ -22,6 +22,10 @@
       明文是必然，禁掉等于让「局域网优先」在 App 里失效。
       安全边界由 WebViewClient 兜（只在本域内跳转，外链交系统浏览器）；
       如需强制收紧，brand.json 里写 "allow_cleartext": false。
+
+      networkSecurityConfig：build.py 生成 xml/network_security_config.xml ——
+      系统证书 + 用户证书双信任（局域网自签 CA 是用户证书，扫码配对的安全上下文靠它）。
+      品牌写 "trust_user_ca": false 可关闭用户证书信任。
     -->
     <application
         android:label="@string/app_name"
@@ -29,6 +33,7 @@
         android:allowBackup="false"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
 
