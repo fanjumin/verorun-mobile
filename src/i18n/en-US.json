@@ -92,7 +92,7 @@
   "pair.scanUnsupported": "This browser cannot scan. Enter the pairing code manually.",
   "pair.scanDenied": "Camera not allowed. Enable it in browser settings and retry.",
   "pair.scanNotPair": "That is not a VeroRun pairing code. Scan the code on the desktop's Mobile pairing page.",
-  "pair.scanNeedRelay": "That desktop is on a plain-http LAN address while this page is https, which browsers block. Enable the relay on the desktop and rescan, or type the address manually.",
+  "pair.scanNeedRelay": "No usable desktop address in this code for the current environment: browsers block https pages from calling http LAN addresses. In the app, make sure the phone and the desktop share the same Wi-Fi and rescan, or type the address manually.",
   "pair.requiresPaid": "Mobile access is a paid feature: the desktop licence is missing or expired, so pairing is blocked.",
   "pair.purchase": "Buy a licence",
   "tab.home": "Home",

@@ -92,6 +92,9 @@ public class MainActivity extends Activity {
         }
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
+        // 壳环境标记（只读、无 IPC 面）：页面据此知道「混合内容已在壳层放行」，
+        // 配对扫码可以选择局域网 http 基址 —— 普通浏览器看不到这个标记，行为不变。
+        s.setUserAgentString(s.getUserAgentString() + " VeroRunShell/1.0");
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setAllowFileAccess(false);

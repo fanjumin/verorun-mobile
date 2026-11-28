@@ -2591,6 +2591,14 @@ async function submitPair(event) {
     // （密钥读不出 / 网络抖动 / 内核正在重启），boot() 就 clearBinding()
     // 把用户踢回配对页。用户看到的就是「明明连上了，一重开又没了」。
     // 配对与握手都已经成功、绑定也已落盘，直接把界面切过去。
+    // 2026-11-28：配对走中继时 binding.base 为空（直连基址未知）。立即
+    // 进入主界面时 apiFetch 会以空基址落到**同源** —— 外网同源是中转机
+    // 自己的站点，不是家里的桌面端（首页数据 404 →「桌面端版本较旧」
+    // 假警报）。刚配对成功走的就是中继，直接把运行时基址切过去；
+    // 下次启动由 detectRoute 按裁决语义正常收敛。
+    if (!runtime.binding.base && runtime.binding.relay) {
+      runtime.binding.base = runtime.binding.relay;
+    }
     runtime.history = loadHistory();
     renderThread();
     enterApp();
@@ -2688,14 +2696,18 @@ function applyPairPayload(text) {
   const bases = (Array.isArray(payload.bases) ? payload.bases : []).filter(Boolean);
   // https 页面不能请求 http 地址（混合内容会被浏览器直接拦掉），
   // 所以 https 场景只认 https 基址；http 场景优先最近的局域网地址。
+  // 例外：APK 壳（UA 含 VeroRunShell）已在壳层 setMixedContentMode(ALWAYS_ALLOW)，
+  // https 页面请求局域网 http 接口不会被拦 —— 此时 http 基址照样可用，
+  // 家里无中转时扫码直连才走得通。普通浏览器（看不到该 UA）行为不变。
   // 中转项必须带 /relay/i/<iid>；裸站点是中转机自己，配不上家里的桌面端。
   const relayBase = relayScopedBase(payload);
   const relayOrigin = String(payload.relay || '').replace(/\/+$/, '');
+  const inShell = /VeroRunShell\/[\d.]+/.test(navigator.userAgent || '');
   const httpsBase = bases.find(
     (u) => /^https:\/\//i.test(u) && u.replace(/\/+$/, '') !== relayOrigin) || '';
   const httpBase = bases.find((u) => /^http:\/\//i.test(u)) || '';
   const chosen = location.protocol === 'https:'
-    ? (relayBase || httpsBase)
+    ? (relayBase || httpsBase || (inShell ? httpBase : ''))
     : (httpBase || relayBase || httpsBase);
   if (!chosen) return 'nobase';
   el.pairAddr.value = chosen;
