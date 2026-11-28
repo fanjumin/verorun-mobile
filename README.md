@@ -4,11 +4,12 @@ VeroRun 移动端（PWA）前端仓。手机浏览器打开 `https://<核心仓�
 不经过应用商店、不需要二次审核、不发版即可更新。
 
 它只负责**界面**；对话、Agent、知识库、登录全部由核心仓（`VeroRun`）提供。
-两者通过两个约定耦合，别无其他：
+两者通过以下约定耦合：
 
 | 约定 | 方向 | 说明 |
 | --- | --- | --- |
 | `GET /m/brand` | 本仓 ← 核心仓 | 品牌名 / 描述 / 图标 / 主题色 |
+| `GET /m/instance` | 本仓 ← 核心仓 | 连通性探针 + 主 Agent 显示名 `agent_name`（缺失时界面回退中性「助手」，不写死任何 Agent 名） |
 | `POST /admin/agent-matrix/chat/stream` | 本仓 → 核心仓 | SSE 流式对话（带 `sso_token` cookie） |
 
 ---
