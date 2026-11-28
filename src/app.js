@@ -219,6 +219,9 @@ const runtime = {
   dict: {},
   fallbackDict: {},
   brand: { ...NEUTRAL_BRAND },
+  // 主 Agent 的显示名（由桌面端 /m/instance 下发，用户在桌面起的名字，如「金牛」）。
+  // 空串时所有文案回退到中性「助手」，绝不写死 Athena / 任何品牌名。
+  agentName: '',
   binding: null,        // 绑定记录（instance_id / device_token / base / home / relay）
   conn: createMachine(CONN.CONNECTING),
   online: false,        // 由 conn 派生：能发请求即 true（degraded 也算在线）
@@ -465,9 +468,31 @@ function t(key, vars) {
       Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : m);
 }
 
+/** 文案里的 Agent 称呼：优先用桌面端配置的名字，缺失回退中性词。 */
+function agentLabel() {
+  return (runtime.agentName || '').trim() || t('agent.fallback');
+}
+
+/**
+ * 取桌面端主 Agent 的显示名。
+ * 只打 /m/instance（设备 token 的 scope 白名单允许），失败静默——
+ * 名字拿不到不影响配对与对话，只是称呼回退为「助手」。
+ */
+async function loadAgentName() {
+  try {
+    const res = await apiFetch(API.instance, { headers: { Accept: 'application/json' } });
+    if (!res.ok) return;
+    const data = await res.json();
+    const name = String((data && data.agent_name) || '').trim();
+    if (!name || name === runtime.agentName) return;
+    runtime.agentName = name;
+    applyI18n();   // 已渲染的按钮/静态文案跟随更新
+  } catch (_) { /* 静默：称呼不是关键路径 */ }
+}
+
 function applyI18n() {
   document.querySelectorAll('[data-i18n]').forEach((node) => {
-    node.textContent = t(node.dataset.i18n);
+    node.textContent = t(node.dataset.i18n, { agent: agentLabel() });
   });
   document.querySelectorAll('[data-i18n-placeholder]').forEach((node) => {
     node.setAttribute('placeholder', t(node.dataset.i18nPlaceholder));
@@ -2599,6 +2624,7 @@ async function submitPair(event) {
     if (!runtime.binding.base && runtime.binding.relay) {
       runtime.binding.base = runtime.binding.relay;
     }
+    await loadAgentName();
     runtime.history = loadHistory();
     renderThread();
     enterApp();
@@ -3008,7 +3034,7 @@ function renderResearch() {
         el.homeResearch.appendChild(node('p', 'rsub skel skel-line', ' '));
         return;
       }
-      el.homeResearch.appendChild(node('h2', '', t('home.researchEmpty')));
+      el.homeResearch.appendChild(node('h2', '', t('home.researchEmpty', { agent: agentLabel() })));
       const run = node('button', 'btn-sm primary', t('home.runResearch'));
       run.style.maxWidth = '170px';
       run.addEventListener('click', () => {
@@ -3019,7 +3045,7 @@ function renderResearch() {
     }
 
     const r = ov.research;
-    el.homeResearch.appendChild(node('h2', '', r.title || t('home.researchEmpty')));
+    el.homeResearch.appendChild(node('h2', '', r.title || t('home.researchEmpty', { agent: agentLabel() })));
     if (r.headline) el.homeResearch.appendChild(node('p', 'rsub', r.headline));
 
     if (r.score !== null && r.score !== undefined) {
@@ -4047,6 +4073,7 @@ async function boot() {
       });
       if (hs.ok) {
         runtime.binding = hs.binding;
+        await loadAgentName();
       } else if (isTerminalAuthError(hs.error)) {
         // 被吊销 / 换了实例 / 本机私钥没了 → 必须重新配对
         // 此时**不**回退到管理员 cookie 路径：那等于绕过「只连这一台」
