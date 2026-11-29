@@ -9,7 +9,7 @@
 
 **可行，分层实施。**
 
-1. **本仓可做**：云端会话客户端、中继票注入、语音拆分、全局搜索、存储三级清理。全部是前端契约驱动开发，可像 `overview.js` 一样带 `bff_missing` 式优雅降级——服务端未就绪时不崩溃、显示「桌面端版本较旧」类空态。
+1. **本仓可做**：云端会话客户端、中继票注入、语音拆分、存储三级清理。全部是前端契约驱动开发，可像 `overview.js` 一样带 `bff_missing` 式优雅降级——服务端未就绪时不崩溃、显示「桌面端版本较旧」类空态。
 2. **明确不做**：多邮箱。产品定位为单用户单邮箱，移动端只读当前默认账户，**不提供账户切换器，也不透传 `account_id`**；服务端 `/m/api/mail/accounts` 与 `mobile_mail.py` 的 `account_id` 均不再作为本工单依赖。
 3. **跨仓依赖（阻塞项，不在本工单）**：
    - `verorun-code`：`/m/api/*` BFF 端点（overview 客户端已就绪等服务端）、auth-center `/api/mobile/session|instances|claim|ticket|heartbeat`、`mobile_instances` 表、`mobile_relay.py` 票校验
@@ -62,14 +62,13 @@
 | 验收 | 桌面关机仍可语音；APK 内置模型不被 `/m/asr/info` 闸死；草稿不丢 |
 | 依赖 | 无（纯客户端） |
 
-### T5 全局搜索（1~2 批）
+### T5 全局搜索 —— 不做
 
 | 项 | 内容 |
 | --- | --- |
-| 文件 | `src/core/search.js`〔新〕、`src/pages/search.js`〔按 app.js 内联页抽〕、`src/i18n/*.json` |
-| 内容 | 顶栏搜索入口；标的/产物/文件/邮件/会话五类聚合（BFF 未就绪时逐类降级）；2 字符起搜、300ms 防抖、每类 ≤10 条；最近搜索本地存 8 条；不跨账号不跨实例 |
-| 验收 | 每类独立失败不整页报错；切账号/解绑后最近搜索清空 |
-| 依赖 | 服务端聚合端点可后行（客户端先按现有端点拼） |
+| 决策 | 不做聚合搜索。移动端保持现有「自选 / 产物 / 文件 / 邮件」各自页内检索，不新增顶栏搜索入口 |
+| 原因 | 五类对象跨账户跨实例聚合需要服务端端点，客户端先行收益低；文件类现有接口只支持单目录列举 |
+| 现状 | 本轮零改动，现有页面检索能力不变 |
 
 ### T6 存储三级清理 + 设置子页完善（1~2 批）
 
@@ -92,7 +91,7 @@
 
 | 依赖 | 阻塞 | 仓 |
 | --- | --- | --- |
-| `/m/api/overview` 等 BFF 端点 | T5 联调、首页真数据 | verorun-code |
+| `/m/api/overview` 等 BFF 端点 | 首页真数据 | verorun-code |
 | auth-center `/api/mobile/*` + `mobile_instances` 表 + 部署码认领 | T2/T3 | verorun-code |
 | `mobile_relay.py` 票校验（introspection 方案） | T3 联调 | verorun-code |
 | 桌面端配对页 / 出码 UI | 云账户全流程走查 | verorun-workplace |
