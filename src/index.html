@@ -220,6 +220,8 @@
             <input id="watch-q" type="search" autocomplete="off" spellcheck="false"
                    data-i18n-placeholder="watch.searchPh">
           </div>
+          <!-- 远程标的检索（≥2 字符打 /m/api/search）；无结果时回落为本地过滤 -->
+          <div class="card hidden" id="watch-results" style="margin-top:8px;padding:4px 12px"></div>
           <!-- 筛选口径 = 七档分组（±0.10 / ±0.33 / ±0.67），不是另算一套 -->
           <div class="wl-filters" id="watch-filters">
             <button class="on" type="button" data-wf="all"></button>
@@ -342,6 +344,7 @@
           <button class="docs-tab active" type="button" data-docs="artifacts" data-i18n="artifacts.title"></button>
           <button class="docs-tab" type="button" data-docs="files" data-i18n="files.title"></button>
           <button class="docs-tab" type="button" data-docs="mail" data-i18n="mail.title"></button>
+          <button class="docs-tab" type="button" data-docs="kb" data-i18n="kb.title"></button>
         </div>
         <div class="vscroll" id="docs-body"></div>
       </section>
@@ -626,7 +629,25 @@
     <div class="bands" id="stock-bands"></div>
     <div class="stock-metrics" id="stock-metrics"></div>
     <div class="card research hidden" id="stock-drivers" style="margin-top:12px"></div>
+    <!-- 图表：分时 / 日K / 周K。周期不可用（501/503）时对应档置灰，canvas 只画可用档 -->
+    <div class="chart-tabs hidden" id="chart-tabs" role="tablist">
+      <button type="button" data-ct="intraday" data-i18n="chart.intraday"></button>
+      <button type="button" data-ct="daily" data-i18n="chart.daily"></button>
+      <button type="button" data-ct="weekly" data-i18n="chart.weekly"></button>
+    </div>
+    <div class="stock-chart-wrap hidden" id="stock-chart-wrap">
+      <canvas class="stock-chart" id="stock-chart" height="150" aria-hidden="true"></canvas>
+      <div class="chart-note" id="chart-note"></div>
+    </div>
+    <!-- 该标的的研判历史（/m/api/stock/<s>/brief 一次带回，最多 10 条） -->
+    <div class="card hidden" id="stock-jobs" style="margin-top:12px;padding:10px 12px"></div>
+    <div class="stock-actions" id="stock-run" style="flex-wrap:wrap;gap:8px">
+      <button class="btn-sm" id="stock-run-analyze" type="button" data-i18n="analysis.mode.analyze"></button>
+      <button class="btn-sm" id="stock-run-discuss" type="button" data-i18n="analysis.mode.discuss"></button>
+      <button class="btn-sm" id="stock-run-research" type="button" data-i18n="analysis.mode.research"></button>
+    </div>
     <div class="stock-actions">
+      <button class="btn-sm" id="stock-watch" type="button"></button>
       <button class="btn-sm" id="stock-close" type="button" data-i18n="action.close"></button>
       <button class="btn-sm primary" id="stock-ask" type="button" data-i18n="stock.ask"></button>
     </div>
