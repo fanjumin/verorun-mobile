@@ -329,11 +329,11 @@ export async function pairWithCode({ code, deviceName, url, base, relay }) {
       && location.protocol === 'https:') {
     binding.relay = `${pageOrigin}/relay/i/${binding.instance_id}`;
   }
-  // 保存失败必须显式失败：saveBinding 走 localStorage，WebView 隐私模式 /
-  // 配额满 / 被策略禁用时 setItem 会抛异常。原先忽略返回值 → 绑定只在内存里，
-  // 配对成功的下一次 location.reload() 就把绑定丢了，用户被弹回配对页，
-  // 表现为「配了无数次，永远进不去」。
-  if (!saveBinding(binding)) return { ok: false, error: 'storage_failed' };
+  // 2026-11-29 修复（假成功根因）：认领成功只代表服务端登记了公钥，
+  // 还没证明这台手机持有私钥。以前这里先落盘再握手，握手失败时绑定已经
+  // 存进 localStorage，下次打开图标就直接进界面 —— 用户从未看到成功返回
+  // 却被当成已配对。现在只返回候选绑定，由调用方在 handshake 通过后才落盘
+  //（handshake 内部 saveBinding）。
   return { ok: true, binding };
 }
 

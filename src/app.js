@@ -63,7 +63,7 @@ const API = {
   artifactText: (id) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/text`,
   artifactPreview: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/preview/${encodeURIComponent(fmt)}`,
   artifactDownload: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/download/${encodeURIComponent(fmt)}`,
-  login: '/admin/login?redirect=%2Fm%2F',
+  login: null, // 2026-11-29：移动端不再提供后台登录入口（见 gate-login 处理）
 };
 
 const STORAGE = {
@@ -162,6 +162,9 @@ const el = {
   meStorageVal: $('me-storage-val'),
   mePageStorage: $('me-page-storage'),
   mePageDiag: $('me-page-diag'),
+  mePageIndices: $('me-page-indices'),
+  meIndicesSub: $('me-indices-sub'),
+  indicesOptions: $('indices-options'),
   stHistorySub: $('st-history-sub'),
   stHistoryClear: $('st-history-clear'),
   stSnapSub: $('st-snap-sub'),
@@ -275,13 +278,10 @@ function apiFetch(path, options) {
   }
   init.headers = headers;
   init.cache = init.cache || 'no-store';
-  if (!runtime.binding || !runtime.binding.base) {
-    // 同源请求保留 cookie：管理员在后台登录过时，旧路径仍可用（兼容一个版本）
-    init.credentials = init.credentials || 'same-origin';
-  } else {
-    // 跨基址（中转）时靠 Authorization，cookie 不会跨域
-    delete init.credentials;
-  }
+  // 2026-11-29 修复：/m/ 一律不带 cookie。以前同源请求保留 cookie，手机浏览器
+  // 若残留管理员会话，就能用管理员权限调 agent-matrix 接口（越权）。移动端只认
+  // 设备令牌（Authorization: Bearer）。
+  init.credentials = 'omit';
   return fetch(apiUrl(path), init);
 }
 
@@ -2471,21 +2471,6 @@ function handleAuthFailure() {
   showGate();
 }
 
-/** 握手失败里哪些是「必须重新配对」，哪些只是网络抖动。 */
-function isTerminalAuthError(code) {
-  const s = String(code || '');
-  if (!s) return false;
-  if (s === 'instance_mismatch' || s === 'no-keypair' || s === 'no_binding') return true;
-  if (s.includes('HTTP 401') || s.includes('HTTP 403')) return true;
-  // 2026-11-25：签名验不过是**确定性**失败，不是网络抖动。
-  // 说明本机私钥已与服务端登记的 pubkey 对不上（WebView 清了 IndexedDB、
-  // 换过浏览器、或早期版本每次启动都生成新密钥）。此前这条落进「非终态」，
-  // 结果是既不清绑定也不提示，用户被留在一个所有请求都 401 的界面里 ——
-  // 表现为「进不去、不返回」。必须判终态，明确引导重新配对。
-  if (/signature verification failed|unknown binding|binding.*not ?found/i.test(s)) return true;
-  return /not active|re-?pair/i.test(s);
-}
-
 /* ---------------- 配对页 ---------------- */
 
 function defaultDeviceName() {
@@ -2597,6 +2582,14 @@ async function submitPair(event) {
       relay: viaRelay ? rawBase : '',
     });
     if (!out.ok) {
+      // 2026-11-29 修复：码无效时清空输入框。桌面端换码/码过期后，手机里留着的
+      // 旧码永远 400；用户会一直点「连接桌面端」重试，连点 10 次还会触发 IP 限流，
+      // 表现为「怎么都连不上」。清空后必须重新扫码，才能拿到桌面当前有效的码。
+      if (/pair code invalid or expired/i.test(String(out.error || ''))) {
+        if (el.pairCode) el.pairCode.value = '';
+        showPairError(t('pair.codeExpired'));
+        return;
+      }
       showPairError(pairErrorText(out.error));
       return;
     }
@@ -3631,9 +3624,93 @@ function setMePage(page) {
   show($('me-main'), page === 'main');
   show(el.mePageStorage, page === 'storage');
   show(el.mePageDiag, page === 'diag');
+  show(el.mePageIndices, page === 'indices');
   if (page === 'storage') renderStorage();
   else if (page === 'diag') renderDiag();
+  else if (page === 'indices') loadIndices();
   else refreshMeSummary();
+}
+
+/* ---------------- 首页市场（自定义显示哪些指数） ----------------
+ * 数据只有一份：插件配置 index_selection。桌面端设置页改、手机这里改，
+ * 走的是同一个字段，所以两端永远一致；候选表也来自插件，不在壳里另抄一份。
+ */
+const INDICES_MAX = 6;
+let indicesState = { selection: [], candidates: [] };
+
+async function loadIndices() {
+  if (!el.indicesOptions) return;
+  try {
+    const res = await apiFetch('/m/api/index-selection');
+    const body = await res.json();
+    if (!body || !body.ok) throw new Error('load');
+    const data = body.data || {};
+    indicesState = {
+      selection: (data.selection || []).map(String),
+      candidates: Array.isArray(data.candidates) ? data.candidates : [],
+    };
+    renderIndices();
+  } catch (_) {
+    indicesState = { selection: [], candidates: [] };
+    if (el.indicesOptions) el.indicesOptions.innerHTML = '';
+    notify(t('indices.loadFailed'));
+  }
+}
+
+function indexLabel(candidate) {
+  const key = String(candidate.nameKey || '');
+  const translated = key ? t(key) : '';
+  return translated && translated !== key ? translated : String(candidate.name || candidate.symbol || '');
+}
+
+function renderIndices() {
+  if (!el.indicesOptions) return;
+  const { selection, candidates } = indicesState;
+  el.indicesOptions.innerHTML = '';
+  candidates.forEach((c) => {
+    const sym = String(c.symbol || '');
+    const on = selection.indexOf(sym) !== -1;
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'me-row tappable';
+    row.innerHTML = '<div class="mr-body"><div class="mr-title"></div></div><span class="mr-val"></span>';
+    row.querySelector('.mr-title').textContent = indexLabel(c);
+    row.querySelector('.mr-val').textContent = on ? '✓' : '';
+    row.addEventListener('click', () => toggleIndex(sym));
+    el.indicesOptions.appendChild(row);
+  });
+  if (el.meIndicesSub) el.meIndicesSub.textContent = t('indices.count', { n: selection.length });
+}
+
+function toggleIndex(symbol) {
+  const list = indicesState.selection.slice();
+  const at = list.indexOf(symbol);
+  if (at !== -1) {
+    if (list.length <= 1) { notify(t('indices.min')); return; }
+    list.splice(at, 1);
+  } else {
+    if (list.length >= INDICES_MAX) { notify(t('indices.max')); return; }
+    list.push(symbol);
+  }
+  indicesState.selection = list;
+  renderIndices();
+}
+
+async function saveIndices() {
+  try {
+    const res = await apiFetch('/m/api/index-selection', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selection: indicesState.selection }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!body || !body.ok) throw new Error('save');
+    notify(t('indices.saved'));
+    setMePage('main');
+    refreshHome(true);
+  } catch (_) {
+    notify(t('indices.failed'));
+  }
 }
 
 /** 设置首页只显示一个总量，避免用户为了看「占多少」还要点进去 */
@@ -3890,12 +3967,30 @@ function bindUI() {
   }
   const meReload = $('me-reload');
   if (meReload) meReload.addEventListener('click', () => location.reload());
+  // 2026-11-29 修复：原来这里是 <a href="/admin/logout">，点「退出登录」会把手机
+  // 带去网站后台的退出地址。移动端退出 = 清除本机设备绑定并回到配对页。
+  const meLogout = $('me-logout');
+  if (meLogout) {
+    meLogout.addEventListener('click', () => {
+      if (!window.confirm(t('menu.logoutConfirm'))) return;
+      clearBinding();
+      runtime.binding = null;
+      clearHistory();
+      showPair('manual');
+    });
+  }
   const meAbout = $('me-about');
   if (meAbout) meAbout.addEventListener('click', () => setMePage('diag'));
 
   // ---- 存储与缓存 ----
   const meStorage = $('me-storage');
   if (meStorage) meStorage.addEventListener('click', () => setMePage('storage'));
+  const meIndices = $('me-indices');
+  if (meIndices) meIndices.addEventListener('click', () => setMePage('indices'));
+  const indicesBack = $('me-indices-back');
+  if (indicesBack) indicesBack.addEventListener('click', () => setMePage('main'));
+  const indicesSave = $('indices-save');
+  if (indicesSave) indicesSave.addEventListener('click', () => { void saveIndices(); });
   const storageBack = $('me-storage-back');
   if (storageBack) storageBack.addEventListener('click', () => setMePage('main'));
   const diagBack = $('me-diag-back');
@@ -3998,7 +4093,16 @@ function bindUI() {
     });
   }
 
-  $('gate-login').setAttribute('href', API.login);
+  // 2026-11-29 修复：这里原来把「去登录」指向 /admin/login?redirect=%2Fm%2F，
+  // 手机点一下就被带到网站后台登录页，登录成功后直接进后台 —— 移动端绝不允许
+  // 出现管理员入口。现在只跳本机配对页，配对是唯一入口。
+  const gateLogin = $('gate-login');
+  if (gateLogin) {
+    gateLogin.addEventListener('click', () => {
+      runtime.binding = null;
+      showPair('manual');
+    });
+  }
 
   // 手机自身断网：与「连不上桌面」区分开，原因写进诊断卡
   window.addEventListener('online', () => {
@@ -4074,9 +4178,11 @@ async function boot() {
       if (hs.ok) {
         runtime.binding = hs.binding;
         await loadAgentName();
-      } else if (isTerminalAuthError(hs.error)) {
-        // 被吊销 / 换了实例 / 本机私钥没了 → 必须重新配对
-        // 此时**不**回退到管理员 cookie 路径：那等于绕过「只连这一台」
+      } else {
+        // 2026-11-29 修复（假成功）：以前只有「终态鉴权错误」才清绑定，
+        // 其它失败（超时/网络/验签异常）会保留绑定直接进界面，用户明明没配对成功
+        // 却看到已进入应用。现在只要有绑定就必须握手通过才放行，否则一律回到配对页。
+        console.debug('[boot] handshake failed, require re-pair:', hs.error);
         clearBinding();
         runtime.binding = null;
         rebindRequired = true;

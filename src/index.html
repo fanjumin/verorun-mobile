@@ -82,7 +82,7 @@
     </div>
     <h1 class="gate-title" data-i18n="gate.title"></h1>
     <p class="gate-desc" data-i18n="gate.desc"></p>
-    <a class="gate-btn" id="gate-login" href="/admin/login?redirect=%2Fm%2F" data-i18n="gate.action"></a>
+    <button class="gate-btn" id="gate-login" type="button" data-i18n="gate.action"></button>
   </section>
 
   <!-- 未绑定：手机只认一台桌面端，配对码由桌面端后台生成（2 分钟后失效） -->
@@ -395,6 +395,13 @@
               </div>
               <span class="mr-val" id="me-voice-val"></span>
             </button>
+            <button class="me-row tappable" id="me-indices" type="button">
+              <span class="mr-icon">▦</span>
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="indices.title"></div>
+                <div class="mr-sub" id="me-indices-sub"></div>
+              </div>
+            </button>
           </div>
 
           <div class="me-group">
@@ -418,16 +425,34 @@
               <span class="mr-icon">↻</span>
               <div class="mr-body"><div class="mr-title" data-i18n="menu.reload"></div></div>
             </button>
-            <a class="me-row tappable" id="me-logout" href="/admin/logout">
+            <button class="me-row tappable" id="me-logout" type="button">
               <span class="mr-icon">⎋</span>
               <div class="mr-body"><div class="mr-title" data-i18n="menu.logout"></div></div>
-            </a>
+            </button>
           </div>
 
           <p class="me-foot" data-i18n="me.foot"></p>
         </div>
 
         <!-- 二级页：存储与缓存。只清本机可重建的数据，凭据与私钥不在范围 -->
+        <!-- 二级页：首页市场（自定义显示哪些指数） -->
+        <div class="vscroll hidden" id="me-page-indices">
+          <button class="me-back" id="me-indices-back" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 5l-7 7 7 7"></path>
+            </svg>
+            <span data-i18n="indices.title"></span>
+          </button>
+          <div class="me-group" id="indices-options"></div>
+          <p class="note" data-i18n="indices.note"></p>
+          <div class="me-group">
+            <button class="me-row tappable" id="indices-save" type="button">
+              <div class="mr-body"><div class="mr-title" data-i18n="indices.save"></div></div>
+            </button>
+          </div>
+        </div>
+
         <div class="vscroll hidden" id="me-page-storage">
           <button class="me-back" id="me-storage-back" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
