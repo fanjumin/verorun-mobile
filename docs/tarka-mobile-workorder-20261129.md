@@ -10,11 +10,13 @@
 
 | 批次 | 内容 | 状态 |
 | --- | --- | --- |
-| B1 核心仓 BFF | `/m/api/search`、watchlist POST/DELETE、`/m/api/stock/<s>/brief`、`/m/api/kline`、`/m/api/intraday`、`/m/api/kb/docs`、`/m/api/kb/search`；`mobile_service.py` 加对应 payload 函数；触点表更新 | ✅ 已完成（py_compile 通过） |
-| B2 客户端个股详情 | 详情页升级：报价刷新、信号、研判历史、三模式发起、问 Athena、加/移自选 | 施工中 |
-| B3 客户端 K线/分时 | canvas 自绘（零第三方），分时/日K/周K 三档，501/503 周期置灰 | 施工中 |
-| B4 自选搜索+加自选 | 搜索框接 `/m/api/search`（warming 提示），结果行加自选；详情页加/移自选 | 施工中 |
-| B5 知识库 | 文档页新增「研报」段：kb docs 列表 + 语义检索 | 待开工 |
+| B1 核心仓 BFF | `/m/api/search`、watchlist POST/DELETE、`/m/api/stock/<s>/brief`、`/m/api/kline`、`/m/api/intraday`、`/m/api/kb/docs`、`/m/api/kb/search`；`mobile_service.py` 加对应 payload 函数；触点表更新 | ✅ 已完成（py_compile 通过，`feat/mobile-bff-modules`） |
+| B2 客户端个股详情 | 详情页升级：报价刷新、信号、研判历史、三模式发起、问 Athena、加/移自选 | ✅ 已完成 |
+| B3 客户端 K线/分时 | canvas 自绘（零第三方），分时/日K/周K 三档，501/503 周期置灰 | ✅ 已完成 |
+| B4 自选搜索+加自选 | 搜索框接 `/m/api/search`（warming 提示），结果行加自选；详情页加/移自选 | ✅ 已完成 |
+| B5 知识库 | 文档页新增「研报」段：kb docs 列表 + 语义检索 | ✅ 已完成 |
+
+客户端提交：`f26c935`（`feat/mobile-p0b-client`）；i18n 门禁 296 键全绿；sw 缓存 v34。
 
 ## 1. 核心仓改动清单（B1，已完成）
 
