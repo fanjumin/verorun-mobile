@@ -9,11 +9,12 @@
 
 **可行，分层实施。**
 
-1. **本仓可做**：云端会话客户端、中继票注入、多邮箱透传、语音拆分、全局搜索、存储三级清理。全部是前端契约驱动开发，可像 `overview.js` 一样带 `bff_missing` 式优雅降级——服务端未就绪时不崩溃、显示「桌面端版本较旧」类空态。
-2. **跨仓依赖（阻塞项，不在本工单）**：
-   - `verorun-code`：`/m/api/*` BFF 端点（overview 客户端已就绪等服务端）、auth-center `/api/mobile/session|instances|claim|ticket|heartbeat`、`mobile_instances` 表、`mobile_relay.py` 票校验、`mobile_mail.py` 透传 `account_id`
+1. **本仓可做**：云端会话客户端、中继票注入、语音拆分、全局搜索、存储三级清理。全部是前端契约驱动开发，可像 `overview.js` 一样带 `bff_missing` 式优雅降级——服务端未就绪时不崩溃、显示「桌面端版本较旧」类空态。
+2. **明确不做**：多邮箱。产品定位为单用户单邮箱，移动端只读当前默认账户，**不提供账户切换器，也不透传 `account_id`**；服务端 `/m/api/mail/accounts` 与 `mobile_mail.py` 的 `account_id` 均不再作为本工单依赖。
+3. **跨仓依赖（阻塞项，不在本工单）**：
+   - `verorun-code`：`/m/api/*` BFF 端点（overview 客户端已就绪等服务端）、auth-center `/api/mobile/session|instances|claim|ticket|heartbeat`、`mobile_instances` 表、`mobile_relay.py` 票校验
    - `verorun-workplace`：桌面端配对页 / 出码 UI
-3. **前置条件已满足**：5 Tab 骨架、五态连接机、明暗主题、i18n 门禁、6 位码配对均已在主干（`f9b99d7` 及之前）；`npm run sync` 整目录拷贝，新增 `src/ui/` 子目录自动随同步。
+4. **前置条件已满足**：5 Tab 骨架、五态连接机、明暗主题、i18n 门禁、6 位码配对均已在主干（`f9b99d7` 及之前）；`npm run sync` 整目录拷贝，新增 `src/ui/` 子目录自动随同步。
 
 ## 2. 已完成
 
@@ -24,14 +25,15 @@
 
 ## 3. 施工批次（每批 ≤3 个文件，独立可验收、可回滚）
 
-### T1 多邮箱 account_id 客户端透传（1 批）
+### T1 多邮箱 —— 不做（单向声明）
 
 | 项 | 内容 |
 | --- | --- |
-| 文件 | `src/app.js`（邮件区块）、`src/i18n/*.json` |
-| 内容 | 邮件页加账户切换器；`/m/mail/inbox`、`/m/mail/<uid>`、`/m/mail/attachment` 请求统一带 `account_id`；UID 与账户绑定传递，切账户同时切列表来源。服务端未透传时行为不变（现况） |
-| 验收 | 切换账户不串信（待服务端就绪后复验）；未传 `account_id` 时回默认账户 |
-| 依赖 | 服务端 `/m/mail/accounts` + `account_id`（verorun-code，可后行） |
+| 决策 | 单用户单邮箱。多邮箱能力保持隐藏：不实现账户切换器，不传 `account_id`，不请求 `/m/api/mail/accounts`，界面不出现任何「账户」概念 |
+| 现状 | 客户端本就没有账户切换 UI；邮件页固定读桌面端当前默认账户，行为保持不变 |
+| 声明位置 | 本工单 §1/§3 + master plan；不新增 UI 文案 |
+| 验收 | 本批零代码改动；邮件收发链路与改动前完全一致 |
+| 依赖 | 无（反向移除了原 `mobile_mail.py` 透传依赖） |
 
 ### T2 云端会话客户端 core/cloud.js（1~2 批）
 
@@ -90,10 +92,9 @@
 
 | 依赖 | 阻塞 | 仓 |
 | --- | --- | --- |
-| `/m/api/overview` 等 BFF 端点 | T1/T5 联调、首页真数据 | verorun-code |
+| `/m/api/overview` 等 BFF 端点 | T5 联调、首页真数据 | verorun-code |
 | auth-center `/api/mobile/*` + `mobile_instances` 表 + 部署码认领 | T2/T3 | verorun-code |
 | `mobile_relay.py` 票校验（introspection 方案） | T3 联调 | verorun-code |
-| `mobile_mail.py` 透传 `account_id`、`/m/mail/accounts` | T1 联调 | verorun-code |
 | 桌面端配对页 / 出码 UI | 云账户全流程走查 | verorun-workplace |
 
 ## 6. 验收基线
@@ -102,6 +103,6 @@
 - 真机：HTTPS 网关 / 中继 / raw http 三来源走查；明暗双主题下新增页面无残留块；英文无溢出。
 - 回滚：每批独立 commit，`git revert` 单批可回。
 
-## 7. 待拍板（沿用 v1.5 §8，不阻塞 T1/T4/T6）
+## 7. 待拍板（沿用 v1.5 §8，不阻塞 T4/T6）
 
 写权限边界、图表库、推送通道、中继票校验方式（建议 introspection）、文件删除能力、清缓存口径——P0b 联调前需确认。
