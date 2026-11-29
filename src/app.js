@@ -33,6 +33,7 @@ import {
 } from './theme.js';
 import { CONN, isOnlineState, resolveRoute, createMachine } from './conn.js';
 import { loadOverview, readSnapshot, bandIndex, normalizeRow, snapshotStat, clearSnapshot } from './overview.js';
+import { clearLevel, localStats, usage as storageUsage } from './core/storage.js';
 import { renderMarkdown, escapeHtml } from './ui/markdown.js';
 import { renderSheetGrid } from './ui/sheet.js';
 
@@ -172,6 +173,10 @@ const el = {
   stSnapSub: $('st-snap-sub'),
   stSnapClear: $('st-snap-clear'),
   stPrefsSub: $('st-prefs-sub'),
+  stCleanLight: $('st-clean-light'),
+  stCleanStandard: $('st-clean-standard'),
+  stCleanDeep: $('st-clean-deep'),
+  stUsageSub: $('st-usage-sub'),
   dgVersion: $('dg-version'),
   dgInstance: $('dg-instance'),
   dgConn: $('dg-conn'),
@@ -3505,22 +3510,34 @@ async function saveIndices() {
   }
 }
 
-/** 设置首页只显示一个总量，避免用户为了看「占多少」还要点进去 */
+/** 设置首页只显示一个总量：本机可清理数据（历史 + 快照），口径与存储页一致 */
 function refreshMeSummary() {
   if (!el.meStorageVal) return;
-  const bytes = JSON.stringify(runtime.history || []).length + ((snapshotStat(instanceId()) || {}).bytes || 0);
-  el.meStorageVal.textContent = fmtBytes(bytes);
+  const stats = localStats();
+  el.meStorageVal.textContent = fmtBytes(stats.historyBytes + stats.snapshotBytes);
+}
+
+/** 总占用来自 navigator.storage.estimate()；拿不到就显示「暂无」，不编数字 */
+function renderUsage() {
+  if (!el.stUsageSub) return;
+  storageUsage().then(({ usage, quota }) => {
+    if (!el.stUsageSub) return;
+    el.stUsageSub.textContent = usage
+      ? (quota
+        ? t('me.storageUsageSub', { size: fmtBytes(usage), quota: fmtBytes(quota) })
+        : fmtBytes(usage))
+      : t('me.storageEmpty');
+  }).catch(() => { /* 估算失败不影响清理入口 */ });
 }
 
 function renderStorage() {
-  const history = runtime.history || [];
-  const hBytes = JSON.stringify(history).length;
+  const stats = localStats();
   if (el.stHistorySub) {
-    el.stHistorySub.textContent = history.length
-      ? t('me.storageHistorySub', { n: history.length, size: fmtBytes(hBytes) })
+    el.stHistorySub.textContent = stats.historyCount
+      ? t('me.storageHistorySub', { n: stats.historyCount, size: fmtBytes(stats.historyBytes) })
       : t('me.storageEmpty');
   }
-  if (el.stHistoryClear) el.stHistoryClear.disabled = !history.length;
+  if (el.stHistoryClear) el.stHistoryClear.disabled = !stats.historyCount;
 
   const snap = snapshotStat(instanceId());
   if (el.stSnapSub) {
@@ -3530,11 +3547,17 @@ function renderStorage() {
   }
   if (el.stSnapClear) el.stSnapClear.disabled = !snap;
 
+  if (el.stCleanLight) el.stCleanLight.disabled = !stats.snapshotBytes;
+  if (el.stCleanStandard) {
+    el.stCleanStandard.disabled = !stats.snapshotBytes && !stats.historyBytes;
+  }
+
   if (el.stPrefsSub) {
     const themeKey = { auto: 'me.themeAuto', light: 'me.themeLight', dark: 'me.themeDark' }[themeMode()];
     el.stPrefsSub.textContent = `${t(themeKey || 'me.themeAuto')} · ${runtime.locale === 'en-US' ? 'EN' : '中文'}`;
   }
   refreshMeSummary();
+  renderUsage();
 }
 
 function clearHistory() {
@@ -3548,6 +3571,27 @@ function clearHistory() {
   renderThread();
   renderStorage();
   notify(t('me.cleared'));
+}
+
+/**
+ * 三级清理：light 只清快照；standard 加快照+历史；deep 再清壳与语音缓存。
+ * 任何一级都不解除配对、不删私钥（见 core/storage.js 头注释）。
+ */
+async function runCleanup(level) {
+  if (level === 'deep' && !window.confirm(t('me.cleanConfirmDeep'))) return;
+  const result = await clearLevel(level);
+  if (level !== 'light') {
+    runtime.history = [];
+    runtime.pending = [];
+    renderThread();
+  }
+  renderStorage();
+  if (result.freed > 0) {
+    notify(t('me.freed', { size: fmtBytes(result.freed) }));
+  } else {
+    // 部分内核拿不到配额差值：缓存确实清了，但报不出字节数
+    notify(result.caches > 0 ? t('me.cleared') : t('me.cleanNothing'));
+  }
 }
 
 function renderDiag() {
@@ -3799,6 +3843,15 @@ function bindUI() {
       renderStorage();
       notify(t('me.cleared'));
     });
+  }
+  if (el.stCleanLight) {
+    el.stCleanLight.addEventListener('click', () => { void runCleanup('light'); });
+  }
+  if (el.stCleanStandard) {
+    el.stCleanStandard.addEventListener('click', () => { void runCleanup('standard'); });
+  }
+  if (el.stCleanDeep) {
+    el.stCleanDeep.addEventListener('click', () => { void runCleanup('deep'); });
   }
   if (el.dgCopy) el.dgCopy.addEventListener('click', () => copyDiagnostics());
   const homeUnread = el.homeUnread;

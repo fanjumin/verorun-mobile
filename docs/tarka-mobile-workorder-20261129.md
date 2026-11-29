@@ -75,9 +75,9 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文件 | `src/core/storage.js`〔新〕、`src/app.js`（设置-存储页） |
-| 内容 | 轻/标准/深三级清理白名单（预览缓存 / 快照+历史 / +ASR+壳缓存）；**任何级别不动 binding 与 IndexedDB 私钥**，解绑才清；`navigator.storage.estimate()` 分类统计；释放量反馈 |
-| 验收 | 清「深度」后配对仍有效、免重配；占用数字准确 |
+| 文件 | `src/core/storage.js`〔新〕、`src/app.js`（设置-存储页）、`src/index.html`、`src/i18n/*.json`、`src/sw.js` |
+| 内容 | 轻/标准/深三级清理白名单（离线快照 / 快照+会话历史 / +壳与语音缓存）；**任何级别不动 binding 与 IndexedDB 私钥**，解绑才清；`navigator.storage.estimate()` 显示本机总占用；清理后反馈释放量 |
+| 验收 | 清「深度」后配对仍有效、免重配；占用数字来自浏览器估算，不编造 |
 | 依赖 | 无（纯客户端） |
 
 ## 4. 全局约束（每批红线）
