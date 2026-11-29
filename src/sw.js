@@ -8,7 +8,7 @@
  * 版本号变更即触发更新：改完 app.js / app.css 记得抬 CACHE 版本。
  * ============================================================ */
 
-const CACHE = 'verorun-mobile-v31';
+const CACHE = 'verorun-mobile-v32';
 
 const SHELL = [
   '/m/',

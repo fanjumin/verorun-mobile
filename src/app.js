@@ -3013,9 +3013,15 @@ async function loadWatch(force = false) {
       renderWatch();
       return;
     }
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
       runtime.watchStatus = 'error';
       handleAuthFailure();
+      return;
+    }
+    // 403 是 scope 越权，不是绑定失效：报错但不清绑定（见文件头约定）
+    if (res.status === 403) {
+      runtime.watchStatus = 'error';
+      renderWatch();
       return;
     }
     if (!res.ok) throw new Error(String(res.status));
@@ -3206,9 +3212,15 @@ async function loadJobs(force = false) {
       renderJobs();
       return;
     }
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
       runtime.jobsStatus = 'error';
       handleAuthFailure();
+      return;
+    }
+    // 403 是 scope 越权，不是绑定失效：报错但不清绑定（见文件头约定）
+    if (res.status === 403) {
+      runtime.jobsStatus = 'error';
+      renderJobs();
       return;
     }
     if (!res.ok) throw new Error(String(res.status));
@@ -3249,8 +3261,13 @@ async function submitAnalysis(mode) {
       notify(t('analysis.unsupported'));
       return;
     }
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
       handleAuthFailure();
+      return;
+    }
+    // 403 是 scope 越权，不是绑定失效：只提示，不跳配对、不清绑定
+    if (res.status === 403) {
+      notify(t('error.scope'));
       return;
     }
     const body = await res.json().catch(() => null);
