@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tarka 投研移动端方案 v1.5：总纲、明暗主题与 i18n 标准</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 40px 24px 80px; background: #f6f7f9; color: #1f2328;
+  font: 15px/1.75 -apple-system, "Segoe UI", "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
+}
+.wrap { max-width: 1120px; margin: 0 auto; background: #fff; border: 1px solid #e3e6ea;
+  border-radius: 10px; padding: 48px 56px; box-shadow: 0 1px 3px rgba(16,24,40,.06); }
+h1 { font-size: 27px; line-height: 1.35; margin: 0 0 20px; padding-bottom: 14px; border-bottom: 2px solid #e3e6ea; }
+h2 { font-size: 20px; margin: 40px 0 14px; padding-top: 10px; border-top: 1px solid #eceff3; }
+h3 { font-size: 17px; margin: 28px 0 10px; }
+h4 { font-size: 15px; margin: 20px 0 8px; color: #3a4149; }
+p { margin: 10px 0; }
+a { color: #0b66c3; }
+code { background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 4px;
+  padding: 1px 5px; font: 13px/1.5 "Cascadia Mono", Consolas, "Courier New", monospace; }
+pre { background: #f8f9fb; border: 1px solid #e3e6ea; border-left: 3px solid #9aa4b2;
+  border-radius: 6px; padding: 14px 16px; overflow-x: auto; }
+pre code { background: none; border: none; padding: 0; font-size: 13px; }
+blockquote { margin: 14px 0; padding: 10px 16px; background: #fffaf0;
+  border-left: 3px solid #e8b339; border-radius: 0 6px 6px 0; color: #5a4a1f; }
+blockquote p { margin: 6px 0; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 14px; }
+th, td { border: 1px solid #e3e6ea; padding: 9px 11px; text-align: left; vertical-align: top; }
+th { background: #f3f4f6; font-weight: 600; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fbfcfd; }
+ul, ol { margin: 10px 0; padding-left: 26px; }
+li { margin: 5px 0; }
+hr { border: none; border-top: 1px solid #e3e6ea; margin: 32px 0; }
+.meta { color: #6b7280; font-size: 14px; margin-bottom: 8px; }
+.toc { background: #f8f9fb; border: 1px solid #e3e6ea; border-radius: 8px; padding: 14px 20px; margin: 0 0 28px; }
+.toc ul { margin: 6px 0 0; padding-left: 20px; }
+.toc a { text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="meta">渲染自 <code>tarka-mobile-master-plan-v1.5.md</code>（以该 Markdown 为准）· 渲染时间 2026-11-27 00:34</div>
+<h1>Tarka 投研移动端方案 v1.5：总纲、明暗主题与 i18n 标准</h1>
+<p><strong>日期</strong>：2026-11-27　<strong>范围</strong>：<code>verorun-mobile</code>（PWA / Android 壳）、<code>verorun-code</code>（内核与官网）、<code>verorun-workplace</code>（桌面壳与中继客户端） <strong>性质</strong>：方案总纲（替代 v1.3 的散篇结构）＋ 明暗双主题设计规范 ＋ 双语（zh-CN / en-US）i18n 标准 <strong>权威源</strong>：本文为唯一总纲；v1.3 的三篇专题（重构、连接与语音、设置与账户）降为附录级依据，冲突以本文为准</p>
+<hr />
+<h2>0. 一页结论</h2>
+<ul>
+<li><strong>中继链路不是规划，已经落地并在生产运行</strong>。服务端 <code>mobile_relay.py</code> 部署于 124.223.113.190（127.0.0.1:8090，nginx <code>agent.tarka.cn/relay/</code> 反代），桌面客户端 <code>relay_agent.py</code> 与壳层拉起逻辑在 <code>feat/flex-signal-*</code> 分支。方案的核心网络前提成立。</li>
+<li><strong>真正缺的是三层</strong>：<code>/m/api/*</code> BFF 聚合层、云端会话与中继票（三层凭据）、桌面端配对页。前端 5 Tab 骨架与连接态机属同批施工。</li>
+<li><strong>本轮新增明暗双主题</strong>：三档切换（跟随系统 / 浅色 / 深色）、双套设计令牌、图表与 PWA/Android 联动、首屏防闪烁。视觉稿已实现并可切换，规范见第 4 章。</li>
+<li><strong>本轮新增 i18n 标准</strong>：三套体系（桌面 6202 键 i18next、移动 101 键自研、内核 5009 行 YAML）必须收敛为「同术语表、同插值语法、同门禁」。移动端不是从零建——现有 101 键双语 100% 对称、译文为人工级质量，缺的是<strong>键预算、术语冻结与 CI 门禁</strong>，规范见第 5 章。</li>
+<li><strong>执行顺序调整</strong>：P0a 不依赖中继（5 Tab + 连接态机 + overview BFF）先行，P0b 中继与云账户并行；这样局域网/HTTPS 网关用户先拿到价值。</li>
+</ul>
+<hr />
+<h2>1. 实施现状（代码与部署核实）</h2>
+<h3>1.1 能力清单</h3>
+<table><thead><tr><th>能力</th><th>真实位置</th><th>状态</th></tr></thead><tbody><tr><td>配对码 / claim / Ed25519 握手</td><td><code>admin/routes/mobile_bind.py</code></td><td>已实现</td></tr><tr><td>设备 token <code>dev_</code> 与 scope 白名单</td><td><code>shared/device_token.py</code></td><td>已实现</td></tr><tr><td>付费闸 <code>mobile_requires_paid</code></td><td><code>mobile_bind.py</code> <code>_mobile_entitled()</code></td><td>已实现</td></tr><tr><td>中继服务端（WebSocket 会合点）</td><td><code>tools/mobile_relay.py</code>，服务器 <code>~/mobile-relay/</code></td><td>已实现，运行中</td></tr><tr><td>中继客户端（桌面出站）</td><td><code>tools/relay_agent.py</code></td><td>已实现（分支）</td></tr><tr><td>桌面壳拉起与闸门</td><td><code>local-core-manager.ts</code> <code>spawnRelayAgent()</code></td><td>已实现（分支）</td></tr><tr><td>权益闸（W3 闸③）</td><td><code>/m/entitlement</code> + <code>MOBILE_RELAY_ENTITLE_GATE</code></td><td>已实现，默认关闭</td></tr><tr><td>异步研判任务</td><td><code>plugins/stock_analysis/routes.py</code> <code>/api/jobs</code></td><td>已实现</td></tr><tr><td>最近信号跨日</td><td><code>all_dates=1</code> / <code>latest_per_symbol=1</code></td><td>已实现（分支）</td></tr><tr><td>柔性信号契约</td><td><code>directionScore / divergence / drivers</code></td><td>已实现（分支）</td></tr><tr><td><code>/m/api/*</code> BFF 聚合</td><td>无</td><td><strong>缺失</strong></td></tr><tr><td>云端会话 + 中继票</td><td>auth-center 无 <code>/api/mobile/*</code></td><td><strong>缺失</strong></td></tr><tr><td>桌面端配对页</td><td>无路由、无出码 UI</td><td><strong>缺失</strong></td></tr><tr><td>5 Tab 骨架 / 连接态机</td><td>前端仍是聊天 + 抽屉</td><td><strong>缺失</strong></td></tr><tr><td>明暗主题</td><td>视觉稿已实现，App 未接</td><td><strong>本轮新增</strong></td></tr><tr><td>语言包（zh-CN / en）</td><td><code>src/i18n/*.json</code>，<code>GET /m/i18n/&lt;locale&gt;.json</code> 下发</td><td>已实现，101 键双语 100% 对称</td></tr><tr><td>i18n 门禁 / 术语表 / CJK 基线</td><td>无</td><td><strong>缺失</strong>（第 5 章）</td></tr></tbody></table>
+<h3>1.2 分支事实</h3>
+<table><thead><tr><th>仓库</th><th>分支</th><th>提交</th><th>内容</th></tr></thead><tbody><tr><td>verorun-code</td><td><code>origin/feat/flex-signal-contract-20261125</code></td><td><code>ee999cf5</code></td><td>中继收编 <code>tools/</code>（服务端 + 客户端 + README + env 样例 + 自测）</td></tr><tr><td>verorun-code</td><td>同上</td><td><code>8421784d</code> 等</td><td>Ed25519 验签订正、<code>all_dates</code>、柔性信号契约、<code>/m/entitlement</code></td></tr><tr><td>verorun-workplace</td><td><code>origin/feat/flex-signal-ui-20261125</code></td><td><code>55ea60e</code></td><td>壳层 <code>spawnRelayAgent()</code>，fail-open，独立生命周期</td></tr></tbody></table>
+<p><strong>对齐要求</strong>：移动端工作必须基于上述两个分支或先合入主干；当前 <code>feat/ui-v3</code> 不含 <code>55ea60e</code>，直接在其上开发会丢拉起逻辑。</p>
+<h3>1.3 文档漂移更正</h3>
+<p>v1.3 的《设置与账户》把 <code>mobile_relay.py</code>、<code>relay_agent.py</code>、<code>relay.README.md</code> 当作既有代码引用，当时在三个仓库的默认分支上确实不存在——它们在同日 16:59 与 17:37 进入两个远程分支，并已于 11-23 部署。结论：<strong>中继已实现，三层凭据（登录态 → 中继票 → 设备 token）仍未实现</strong>，<code>relay.README.md</code> 的“尚未实施”清单准确。</p>
+<hr />
+<h2>2. 架构</h2>
+<pre><code>手机(4G) ──https/wss──▶ agent.tarka.cn (nginx)
+                           ├─ /m/*        → 站点/壳
+                           └─ /relay/i/&lt;iid&gt;/* → mobile_relay :8090
+                                                   ▲ 出站 WSS 长连
+                                        relay_agent.py（用户电脑）
+                                                   │ 127.0.0.1:adminPort
+                                                   ▼
+                                            桌面内核 :8084</code></pre>
+<p><strong>三道闸，各管一段</strong></p>
+<table><thead><tr><th>闸</th><th>判定方</th><th>失败表现</th><th>现状</th></tr></thead><tbody><tr><td>① 付费闸</td><td>内核 <code>_mobile_entitled()</code></td><td>403 <code>mobile_requires_paid</code> + 购买链接</td><td>已开</td></tr><tr><td>② 设备闸</td><td>内核 <code>device_token</code></td><td>401，不触碰绑定</td><td>已开</td></tr><tr><td>③ 权益闸</td><td>中继反查 <code>/m/entitlement</code></td><td>注册即踢除（fail-closed）</td><td>默认关，待发版</td></tr></tbody></table>
+<p><strong>凭据分层</strong></p>
+<ul>
+<li>云端会话：<code>.tarka.cn</code> HttpOnly Cookie，7 天，只发官网域；绝不进桌面。</li>
+<li>中继票：60 秒 JWT，绑 <code>user + instance</code>，只发 <code>/relay/i/&lt;iid&gt;/*</code>；不落盘、不透传桌面。<strong>待建</strong>。</li>
+<li>设备 token：<code>dev_</code>，30 天，只发内核。已建。</li>
+</ul>
+<p><strong>失败语义五态（互斥）</strong>：已连接 / 桌面不可达 / 插件降级 / 绑定失效 / 手机无网。恢复后自动回到“已连接”，不弹窗、不跳配对页；只有 401 与 instance_mismatch 才进配对。</p>
+<hr />
+<h2>3. 信息架构与关键体验</h2>
+<p>5 Tab：首页、自选、对话、分析、文档；设置中心五域：账户与订阅、连接与配对、文件与存储、安全与风险、通知与偏好。</p>
+<p>四条体验原则（相对 v1.3 的增量）：</p>
+<ul>
+<li><strong>门槛收敛</strong>。登录 → 实例选择 → 配对共用一条引导线；已有设备绑定时自动连接（记忆基址优先），跳过全部中间步骤。三道门槛各自成页是首因流失。</li>
+<li><strong>断连可自助</strong>。琥珀横幅本体可点，展开连接诊断卡（当前路由、直连/中继延迟、最后同步、重试）；不把诊断埋进设置。</li>
+<li><strong>完成时刻内联展开</strong>。任务到 100% 原地展开结论与三条理由，附“查看全文”；系统通知只做兜底。</li>
+<li><strong>列表减负</strong>。自选行只画 8px 七档条 + 置信度，档位文字进详情；低置信空心、派生加 <code>≈</code>，不伪造精度。</li>
+</ul>
+<hr />
+<h2>4. 设计系统与明暗主题</h2>
+<h3>4.1 切换策略</h3>
+<table><thead><tr><th>项</th><th>规则</th></tr></thead><tbody><tr><td>档位</td><td>跟随系统（默认）/ 浅色 / 深色，三档互斥</td></tr><tr><td>存储</td><td><code>localStorage['tarka.theme']</code>，值为 <code>system||light||dark</code></td></tr><tr><td>首屏</td><td><code>&lt;head&gt;</code> 内联脚本在首次绘制前写 <code>data-theme</code>，杜绝闪白/闪黑</td></tr><tr><td>监听</td><td><code>prefers-color-scheme</code> 变化仅在 <code>system</code> 档生效</td></tr><tr><td>入口</td><td>顶栏图标一键切换 + 设置·通知与偏好·主题三档选择器，两处同源</td></tr><tr><td>PWA</td><td><code>manifest.theme_color</code> 双值，<code>meta[name=theme-color]</code> 随切换更新</td></tr><tr><td>Android</td><td>WebView 背景色与状态栏颜色跟随；暗色下不强制 <code>light</code> 状态栏图标</td></tr></tbody></table>
+<h3>4.2 核心令牌</h3>
+<table><thead><tr><th>令牌</th><th>深色</th><th>浅色</th><th>用途</th></tr></thead><tbody><tr><td><code>--bg</code></td><td><code>#060D1A</code></td><td><code>#F6F9FD</code></td><td>页面底</td></tr><tr><td><code>--card-top/bottom</code></td><td><code>rgba(19,39,68,.55)</code> / <code>rgba(11,23,40,.6)</code></td><td><code>rgba(255,255,255,.94)</code> / <code>#FFFFFF</code></td><td>卡片渐变</td></tr><tr><td><code>--panel/--panel-strong</code></td><td><code>rgba(15,31,53,.65/.85)</code></td><td><code>#EDF3FA</code> / <code>#FFFFFF</code></td><td>输入、气泡</td></tr><tr><td><code>--text</code></td><td><code>#E9F0FA</code></td><td><code>#0E1D2C</code></td><td>主文字</td></tr><tr><td><code>--text-2</code></td><td><code>#D7E4F2</code></td><td><code>#33475C</code></td><td>次文字</td></tr><tr><td><code>--muted/--faint</code></td><td><code>#8BA0BC</code> / <code>#5F7593</code></td><td><code>#5B6F86</code> / <code>#8497AC</code></td><td>辅助、占位</td></tr><tr><td><code>--line/--line-strong</code></td><td><code>rgba(255,255,255,.075/.14)</code></td><td><code>rgba(15,30,46,.09/.18)</code></td><td>分隔、描边</td></tr><tr><td><code>--fill-1/2/3</code></td><td><code>rgba(255,255,255,.03/.045/.07)</code></td><td><code>rgba(15,30,46,.035/.05/.075)</code></td><td>轻填充</td></tr><tr><td><code>--accent/--accent2</code></td><td><code>#0086C9</code> / <code>#33C3F0</code></td><td><code>#0072A8</code> / <code>#0891B2</code></td><td>品牌主色</td></tr><tr><td><code>--up/--down</code></td><td><code>#F5484F</code> / <code>#1FBF83</code></td><td><code>#D92D20</code> / <code>#0E8F62</code></td><td>涨 / 跌（中国口径）</td></tr><tr><td><code>--up-text/--down</code> 文本</td><td><code>#FF9AA0</code> / <code>#66DDAE</code></td><td><code>#B42318</code> / <code>#0E8F62</code></td><td>小字号语义字</td></tr><tr><td><code>--warn/--warn-text</code></td><td><code>#E8B34A</code> / <code>#FFD79A</code></td><td><code>#A16207</code> / <code>#8A5A00</code></td><td>断连、降级</td></tr><tr><td><code>--nav-bg</code></td><td><code>rgba(6,13,26,.92)</code></td><td><code>rgba(255,255,255,.94)</code></td><td>底栏、设置栏</td></tr><tr><td><code>--sheet-bg</code></td><td><code>#0A1626</code></td><td><code>#FFFFFF</code></td><td>底部抽屉</td></tr><tr><td><code>--toast-bg/--toast-text</code></td><td><code>rgba(20,38,60,.97)</code> / <code>#DCE9F6</code></td><td><code>#FFFFFF</code> / <code>#0E1D2C</code></td><td>轻提示</td></tr></tbody></table>
+<h3>4.3 七档色带（双套实色）</h3>
+<table><thead><tr><th>档位</th><th>区间</th><th>深色</th><th>浅色</th></tr></thead><tbody><tr><td>强烈看空</td><td>≤ -0.67</td><td><code>#1FBF83</code></td><td><code>#0E8F62</code></td></tr><tr><td>温和看空</td><td>-0.67 ~ -0.33</td><td><code>#1E9E70</code></td><td><code>#1C9A6E</code></td></tr><tr><td>偏空震荡</td><td>-0.33 ~ -0.10</td><td><code>#4E9E7F</code></td><td><code>#5EA98C</code></td></tr><tr><td>中性观望</td><td>-0.10 ~ +0.10</td><td><code>#94A6BC</code></td><td><code>#8C9AAB</code></td></tr><tr><td>偏多震荡</td><td>+0.10 ~ +0.33</td><td><code>#B86A70</code></td><td><code>#C2717A</code></td></tr><tr><td>温和看多</td><td>+0.33 ~ +0.67</td><td><code>#D14A50</code></td><td><code>#C9403F</code></td></tr><tr><td>强烈看多</td><td>≥ +0.67</td><td><code>#F5484F</code></td><td><code>#D92D20</code></td></tr></tbody></table>
+<p>规则：实色向中性灰过渡，禁止红绿插值；<code>confidence &lt; 0.35</code> 空心 + “低置信”；<code>derived=true</code> 标 <code>≈</code> 并在详情注明“由枚举派生”；无数据用 <code>--</code>，不补 0。</p>
+<h3>4.4 图表与主题联动</h3>
+<p>canvas 不写死色值，统一从 <code>getComputedStyle(document.documentElement)</code> 读取 <code>--up/--down/--line/--muted/--pin-line</code>；主题切换后若详情页打开则立即重绘，不重建页面。网格线用 <code>--line</code>，坐标标签用 <code>--muted</code>，昨收虚线用 <code>--pin-line</code>。</p>
+<h3>4.5 实现约束</h3>
+<ul>
+<li>组件内禁止出现十六进制色值，只允许 <code>var(--token)</code>；新增语义先加令牌再使用。</li>
+<li>品牌扩展 <code>brand.json</code>：<code>theme.accent</code> 单值（深浅共用校验对比度），<code>theme.dark.*</code> 与 <code>theme.light.*</code> 覆写 surface/text；缺省回落内置令牌。</li>
+<li>对比度硬门槛：正文 ≥ 4.5:1，大字与图形 ≥ 3:1；浅色下 <code>--up</code> 不得直接沿用 <code>#F5484F</code>（对比不足）。</li>
+<li>切换不得丢状态：滚动位置、当前 Tab、详情页、运行任务进度、输入框草稿全部保留。</li>
+<li>浅色下阴影收敛：用 <code>rgba(16,36,60,.14~.18)</code>，禁止纯黑大阴影。</li>
+<li>打印/导出与截图场景固定浅色，避免深色底浪费墨粉。</li>
+</ul>
+<h3>4.6 验收</h3>
+<ul>
+<li>系统切浅色 → 应用在 <code>system</code> 档 1 帧内跟随，无闪白。</li>
+<li>手动锁定深色 → 系统切浅色不跟随；重启后保持。</li>
+<li>浅色下首页/自选/详情/设置/预览五页无深色残留块，无浅灰字压白底。</li>
+<li>详情页切换主题 → K 线与分时重绘，坐标与网格颜色正确。</li>
+<li>断连横幅、插件降级、绑定失效三态在浅色下对比度达标。</li>
+<li>七档条与刻度尺在浅色下仍能区分“温和”与“强烈”，中性档不偏红绿。</li>
+<li>首屏冷启动（4G）≤ 1.5s，主题脚本阻塞 &lt; 5ms。</li>
+<li>无障碍：图表有 <code>role=img</code> 与文本替代；切换按钮有 <code>aria-label</code> 且状态可读。</li>
+</ul>
+<hr />
+<h2>5. i18n 标准（zh-CN / en-US）</h2>
+<p>移动端不是「顺手加个英文」，而是要在一套<strong>已冻结术语</strong>上扩到 5 Tab。本章是移动端 i18n 的唯一裁决依据；桌面端 <code>check-i18n.mjs</code> 的纪律沿用，规则冲突时以本章为准。</p>
+<h3>5.1 三套体系的现状与冲突</h3>
+<table><thead><tr><th>维度</th><th>桌面（verorun-workplace）</th><th>移动（verorun-mobile）</th><th>内核（verorun-code）</th></tr></thead><tbody><tr><td>规模</td><td>6202 / 6211 叶子键，84 顶层，约 300KB</td><td>101 键，18 分组，6KB</td><td><code>zh-CN.yml</code> 5009 行 / <code>en.yml</code> 5078 行</td></tr><tr><td>机制</td><td>i18next + react-i18next，打包内联</td><td>自研 <code>t(key, vars)</code>，运行期 <code>fetch /m/i18n/&lt;locale&gt;.json</code></td><td><code>_('中文原文')</code>，DB-first + YAML 兜底</td></tr><tr><td>键形态</td><td><code>ns.group.item</code> 语义键</td><td>扁平点号语义键（已对齐）</td><td><strong>中文原文即 key</strong></td></tr><tr><td>插值</td><td><code>{{name}}</code></td><td><code>{name}</code> ← <strong>不兼容</strong></td><td><code>%s</code> / f-string</td></tr><tr><td>locale 标签</td><td><code>zh-CN</code> / <code>en-US</code></td><td><code>zh-CN</code> / <code>en</code> ← <strong>不一致</strong></td><td><code>zh-CN</code> / <code>en</code></td></tr><tr><td>复数</td><td><code>_one</code> / <code>_other</code></td><td>无</td><td>无</td></tr><tr><td>门禁</td><td>8 项 + CJK 基线（931/966，冻结 2026-09-21）</td><td>无</td><td>无</td></tr></tbody></table>
+<p>结论：<strong>键命名已天然对齐（点号语义键），真正要收敛的只有三项——插值语法、locale 标签、门禁</strong>。语言包不跨仓复用：桌面 306KB 里绝大部分是 V3 页面专有命名空间，移动端只显示约 450 条，复用等于背 300KB 包袱并引入不可能出现的键。</p>
+<h3>5.2 locale 标识归一</h3>
+<table><thead><tr><th>位置</th><th>规范值</th><th>兼容读取</th></tr></thead><tbody><tr><td>文件名</td><td><code>zh-CN.json</code> / <code>en-US.json</code></td><td>旧 <code>en.json</code> 保留一个版本周期</td></tr><tr><td>URL / API 参数</td><td><code>locale=zh-CN</code> / <code>locale=en-US</code></td><td><code>en*</code>、<code>en_US</code> → <code>en-US</code>；<code>zh*</code> → <code>zh-CN</code></td></tr><tr><td><code>&lt;html lang&gt;</code></td><td>同上，必须与当前语言一致</td><td>—</td></tr><tr><td>本地存储</td><td><code>verorun_lang</code>（与桌面同名）</td><td>读到旧 <code>verorun.mobile.locale.v1</code> 时迁移后删除</td></tr><tr><td>云端</td><td><code>preferred_locale</code>（三层凭据落地后由账户下发）</td><td>优先级：本地显式选择 &gt; 云端 &gt; 系统</td></tr></tbody></table>
+<p>优先级链固定为：<strong>URL <code>?lang=</code>（仅调试）&gt; 本地显式选择 &gt; 云端偏好 &gt; <code>navigator.languages</code> &gt; <code>zh-CN</code></strong>。<code>navigator.languages</code> 需逐项归一化后再匹配，不能只取第一项（<code>zh-Hant-TW</code> 应落到 <code>zh-CN</code> 而非英文）。</p>
+<h3>5.3 键命名与预算</h3>
+<p>规则：</p>
+<ul>
+<li>三层点号 <code>区.对象.属性</code>，全小写驼峰段，如 <code>home.signal.confidence</code>。</li>
+<li>键名禁止含中文、禁止含数字序号（<code>card1/card2</code> 只在真列表模板允许，且必须走动态族登记）。</li>
+<li>一个文案多处复用必须抽公共键（<code>common.*</code>），禁止复制粘贴同一译文。</li>
+<li>枚举类文案（七档、连接五态、任务四态、插件状态）一律走<strong>动态族</strong> <code>t('signal.band.' + key)</code>，并在门禁登记表里登记前缀，否则会被判为未使用键而误删。</li>
+</ul>
+<p>键预算（上限，超出需在评审里说明）：</p>
+<table><thead><tr><th>区</th><th>预算</th><th>说明</th></tr></thead><tbody><tr><td><code>gate.*</code> <code>pair.*</code></td><td>30</td><td>现有 26，配对流程基本定稿</td></tr><tr><td><code>home.*</code></td><td>55</td><td>指数、研判主卡、任务条、自选前 3、未读、断连横幅、空态、下拉刷新</td></tr><tr><td><code>watch.*</code></td><td>45</td><td>分组、排序、筛选、搜索、七档、置信、派生、空态</td></tr><tr><td><code>stock.*</code></td><td>50</td><td>价格区、四宫格、图表、七档尺、驱动因子、AI 研判、操作栏、免责</td></tr><tr><td><code>chat.*</code></td><td>75</td><td>现有约 42 + 上下文引用、技能、模型切换、历史会话</td></tr><tr><td><code>docs.*</code></td><td>45</td><td>产物 / 知识库 / 邮件三段 + 预览 + 下载</td></tr><tr><td><code>settings.*</code></td><td>60</td><td>账户、连接、通知、主题、语言、订阅、设备、关于</td></tr><tr><td><code>conn.*</code> <code>job.*</code> <code>signal.*</code> <code>err.*</code> <code>unit.*</code> <code>common.*</code></td><td>90</td><td>枚举族与公共词</td></tr><tr><td><strong>合计</strong></td><td><strong>450 ± 50</strong></td><td>英文侧同键同量</td></tr></tbody></table>
+<h3>5.4 插值与复数</h3>
+<p><strong>统一为 <code>{{name}}</code></strong>（对齐 i18next 与桌面 <code>TOKEN_RE</code>），移动端 <code>t()</code> 改写解析器，迁移期同时兼容旧 <code>{name}</code>：</p>
+<pre><code>// 先用双花括号（新规范），再兜底单花括号（迁移期，v1.6 移除）
+const INTERP = /\{\{\s*([\w.]+)\s*\}\}/g;</code></pre>
+<p>硬约束：</p>
+<ul>
+<li><strong>禁止字符串拼接组句</strong>。<code>'共 ' + n + ' 条'</code> 在英文里语序不同，必须整句式键加占位符。</li>
+<li>复数走 <code>Intl.PluralRules(locale).select(n)</code>，键形如 <code>watch.count_one</code> / <code>watch.count_other</code>；中文只写基键，不写 <code>_one</code>。</li>
+<li>占位符名两语言必须完全一致（门禁校验），否则英文漏参时界面显示 <code>{{count}}</code>。</li>
+<li>占位符值不参与翻译，不得在译文里改写占位符名称。</li>
+</ul>
+<h3>5.5 术语表（冻结，新增需评审）</h3>
+<table><thead><tr><th>中文</th><th>English</th><th>禁用译法</th></tr></thead><tbody><tr><td>研判（AI 研判）</td><td>research call</td><td>analysis / report / research report</td></tr><tr><td>方向分</td><td><code>directionScore</code></td><td>direction score / directional score</td></tr><tr><td>分歧度</td><td>divergence</td><td>dispersion / disagreement</td></tr><tr><td>驱动因子</td><td>drivers</td><td>factors / contributors</td></tr><tr><td>七档（信号刻度）</td><td>seven-band scale</td><td>seven levels / seven grades</td></tr><tr><td>中继</td><td>relay</td><td>transit / transfer / proxy</td></tr><tr><td>配对 / 解绑</td><td>pairing / unpair</td><td>bind / link / connect / unbind</td></tr><tr><td>实例</td><td>instance</td><td>node / server</td></tr><tr><td>设备令牌</td><td>device token</td><td>device key / device credential</td></tr><tr><td>权益（订阅权益）</td><td>entitlement</td><td>rights / privilege</td></tr><tr><td>产物</td><td>artifact</td><td>product / output / deliverable</td></tr><tr><td>自选（自选股）</td><td>watchlist</td><td>favorites / self-selected</td></tr><tr><td>低置信</td><td>low confidence</td><td>low certainty</td></tr><tr><td>派生（枚举派生）</td><td>derived</td><td>inferred / estimated</td></tr><tr><td>断连</td><td>disconnected</td><td>offline（<code>offline</code> 专指设备无网络）</td></tr><tr><td>快照</td><td>snapshot</td><td>cache / copy</td></tr><tr><td>异步任务</td><td>background job</td><td>async task / task queue</td></tr><tr><td>收件箱</td><td>inbox</td><td>mail box / mailbox list</td></tr></tbody></table>
+<blockquote><p>「断连」与 <code>offline</code> 必须分开：五态连接机里 <code>disconnected</code> 是"连不上桌面"，<code>offline</code> 是"手机没网"，两者的文案与补救动作完全不同。</p></blockquote>
+<h3>5.6 数字、单位、时间</h3>
+<table><thead><tr><th>场景</th><th>中文</th><th>英文</th><th>规则</th></tr></thead><tbody><tr><td>金额</td><td><code>¥12.34</code></td><td><code>CNY 12.34</code></td><td>货币符号不翻译但位置变；千分位走 <code>Intl.NumberFormat</code></td></tr><tr><td>大数</td><td><code>3.2 亿</code> / <code>4500 万</code></td><td><code>320M</code> / <code>45M</code></td><td>英文强制 M/B，禁止出现 <code>yi</code> / <code>wan</code></td></tr><tr><td>涨跌</td><td><code>+1.23%</code> / <code>-0.45%</code></td><td>同左</td><td>符号在前、无空格；<code>0.00%</code> 不带符号</td></tr><tr><td>日期</td><td><code>11月27日</code></td><td><code>27 Nov</code></td><td><code>Intl.DateTimeFormat</code>，不用字符串拼接</td></tr><tr><td>相对时间</td><td><code>3 分钟前</code></td><td><code>3 min ago</code></td><td><code>Intl.RelativeTimeFormat</code></td></tr><tr><td>时区</td><td><code>北京时间</code></td><td><code>GMT+8</code></td><td>固定 <code>Asia/Shanghai</code>；英文不用 <code>CST</code>（与美国中部时间歧义）</td></tr></tbody></table>
+<p>所有数字位一律 <code>font-variant-numeric: tabular-nums</code>，否则切换语言后列宽跳动。</p>
+<h3>5.7 不译清单</h3>
+<p>品牌名、产品名（由 <code>GET /m/brand</code> 下发，含 <code>name</code> 与拉丁名）、股票代码、文件原名、用户输入回显、代码块与日志原文、插件 ID。</p>
+<p><strong>股票简称优先用官方英文名</strong>：Kweichow Moutai / SMIC / CATL / East Money / WuXi AppTec / Wuliangye / BYD / Ping An。只有无公认英文名时才保留中文——全界面保留中文名会让英文版看起来"没翻完"，而自造译名（如把中芯国际译成 "China Chip"）更不可接受。视觉稿已验证这 8 个名字的映射。</p>
+<p><strong>服务端错误不得直出</strong>：内核 <code>_('中文原文')</code> 返回的是中文，直接显示会造成中英混排。移动端一律按错误码映射——<code>err.http.&lt;code&gt;</code> / <code>err.biz.&lt;slug&gt;</code>，沿用桌面 <code>serverMessages.ts</code> 的映射思路；无映射时回落到 <code>err.generic</code> 并附「错误码」小字，绝不显示原始中文。</p>
+<h3>5.8 加载、缓存与切换</h3>
+<table><thead><tr><th>项</th><th>规则</th></tr></thead><tbody><tr><td>首屏关键键</td><td>约 40 键（<code>gate/pair/conn/nav/err</code>）内联进 <code>index.html</code> 的 <code>&lt;script type="application/json" id="i18n-bootstrap"&gt;</code>，首帧即可渲染</td></tr><tr><td>其余语言包</td><td>异步 <code>fetch</code> 后合并；未到时用 bootstrap 键兜底，禁止闪裸 key</td></tr><tr><td>Service Worker</td><td>语言包用 stale-while-revalidate，<strong>禁止 cache-first</strong>（否则升级后文案永不更新）；按 <code>?v=&lt;hash&gt;</code> 或 ETag 失效</td></tr><tr><td>切换语言</td><td>不重载页面：重扫 <code>data-i18n</code> / <code>data-i18n-placeholder</code> / <code>data-i18n-title</code> / <code>data-i18n-aria-label</code> 四类属性 + 重渲染 JS 生成的列表区</td></tr><tr><td>切换后状态</td><td>保留当前 Tab、滚动位置、详情页、草稿、任务进度</td></tr><tr><td>文档语言</td><td><code>document.documentElement.lang</code> 同步；<code>dir</code> 预留 <code>ltr</code></td></tr><tr><td>RTL 预留</td><td>布局用逻辑属性（<code>margin-inline-start</code> 替代 <code>margin-left</code>），避免将来阿拉伯语重写</td></tr></tbody></table>
+<h3>5.9 门禁（CI 硬规则）</h3>
+<p>新增 <code>verorun-mobile/scripts/check-i18n.mjs</code>，对齐桌面 8 项裁剪为 6 项：</p>
+<table><thead><tr><th>#</th><th>检查</th><th>失败处理</th></tr></thead><tbody><tr><td>1</td><td><code>t('字面量')</code> 与 <code>data-i18n*</code> 的键双语齐备（<code>_meta</code> 白名单）</td><td>exit 1</td></tr><tr><td>2</td><td>插值占位符 zh/en 逐键对称</td><td>exit 1</td></tr><tr><td>3</td><td>键集完全对称（zh 有 en 无、反之间均报）</td><td>exit 1</td></tr><tr><td>4</td><td>动态族前缀必须在登记表内（<code>signal.band.</code>、<code>conn.state.</code>、<code>job.state.</code>、<code>docs.type.</code>…）</td><td>exit 1</td></tr><tr><td>5</td><td>硬编码 CJK 基线冻结（新建 <code>scripts/cjk-baseline.json</code>，首版 = 当前存量，只减不增）</td><td>exit 1</td></tr><tr><td>6</td><td>术语黑名单：指定键出现 <code>analysis/report/bind/link/offline</code> 等禁用译法</td><td>exit 1</td></tr></tbody></table>
+<p>npm 脚本：<code>check:i18n</code>、<code>check:i18n:freeze</code>（重建基线，须在 MR 留痕）。移动端流水线并入现有门禁序列，成为与桌面同口径的一道闸。</p>
+<h3>5.10 英文排版约束</h3>
+<p>英文平均比中文长 30–50%，390px 下必须专项验证：</p>
+<ul>
+<li>按钮文案 ≤ 14 字符；超了允许两行，禁止缩字号（最低 11px）。</li>
+<li>卡片标题 <code>min-width:0</code> + <code>overflow-wrap:anywhere</code>，长单词不得撑破。</li>
+<li><code>pair.hint</code> 这类长说明文案（en 已 180 字符）行高 1.45，允许换行，不与图标同行挤压。</li>
+<li>底栏 5 个 Tab 英文标签 ≤ 8 字符（Home / Watch / Chat / Docs / Me）。</li>
+<li>表格类（七档列表右侧列）英文档位名放不下时<strong>只显示条 + 数字</strong>，档位名进详情页——与第 3 章的减负结论一致。视觉稿已按此实现：<code>html[lang="en-US"] .scol{width:56px}</code> 且 <code>.lab b{display:none}</code>，右列只留 8px 条 + 置信度。</li>
+<li><strong>分句拼接要补空格</strong>：中文常把一句话拆成多个内联节点（为了高亮关键词），英文拼接时中文不需要的空格必须有。字典用 <code>\s</code> 显式标记（<code>结论：</code> → <code>Bottom line:\s</code>、<code>88 分位</code> → <code>\s88th percentile</code>），否则渲染出 <code>Bottom line:Worth watching</code>、<code>at the88th</code>。这条只能靠逐页真机走查发现，静态检查抓不到。</li>
+<li>研判标题这类"大字号标题 + 小字统计"的组合，英文下统计串应 <code>display:block</code> 独立成行，否则 <code>51</code> 会孤零零留在标题末尾。</li>
+</ul>
+<h3>5.11 验收</h3>
+<ul>
+<li>首次冷启动（4G、无缓存）不出现裸 key，不出现中英混排。</li>
+<li>英文下首页/自选/详情/聊天/文档/设置六页无溢出、无截断、无按钮文字换行错位。</li>
+<li>切语言后当前 Tab、滚动位置、详情页、草稿、任务进度全部保留。</li>
+<li>系统语言为 <code>en-US</code> 首次打开默认英文；显式选中文后重启保持。</li>
+<li><code>zh-Hant-TW</code> / <code>en-GB</code> / <code>ja-JP</code> 三种系统语言分别落到 <code>zh-CN</code> / <code>en-US</code> / <code>zh-CN</code>。</li>
+<li>断网后冷启动，语言包来自 SW 缓存，文案与语言一致。</li>
+<li>服务端返回中文错误时，界面显示映射后的英文，且错误码可查。</li>
+<li>门禁在故意插入裸中文、占位符不对称、未登记动态族三种情况下均能 fail。</li>
+</ul>
+<hr />
+<h2>6. BFF 契约（/m/api）</h2>
+<p>唯一入口，前端不直连插件端点；服务端聚合，首屏一个请求。</p>
+<table><thead><tr><th>端点</th><th>方法</th><th>说明</th></tr></thead><tbody><tr><td><code>/m/api/overview</code></td><td>GET</td><td>指数 + 今日研判汇总 + 任务条 + 自选前 3 + 未读角标，单请求</td></tr><tr><td><code>/m/api/watchlist</code></td><td>GET</td><td>归一化 <code>directionScore/divergence/drivers/derived</code>，带 <code>all_dates=1</code></td></tr><tr><td><code>/m/api/signals/today</code></td><td>GET</td><td><code>latest_per_symbol=1&amp;all_dates=1</code>，输出 camelCase</td></tr><tr><td><code>/m/api/quotes?symbols=</code></td><td>GET</td><td>批量报价，避免 N 次请求</td></tr><tr><td><code>/m/api/analysis/jobs</code></td><td>POST/GET</td><td>只建异步任务，禁同步 <code>/api/analyze</code></td></tr><tr><td><code>/m/api/documents</code></td><td>GET</td><td>产物/知识库/邮件附件三分段，元数据带 <code>stale</code></td></tr><tr><td><code>/m/api/mail/accounts</code></td><td>GET</td><td>只回 <code>id/name/email/is_default</code>，绝不回密码</td></tr><tr><td><code>/m/api/connection</code></td><td>GET</td><td>实例、路由、延迟、最后同步、插件健康</td></tr></tbody></table>
+<p>约定：统一 <code>{ok,data,error,meta}</code>；<code>meta.ts</code> 为服务端时间；断连时返回上次快照并标 <code>stale=true</code>；分页游标不透明；错误码与内核一致，不二次发明。</p>
+<hr />
+<h2>7. 交付阶段</h2>
+<table><thead><tr><th>阶段</th><th>内容</th><th>完成判据</th></tr></thead><tbody><tr><td>P0a（不依赖中继）</td><td>5 Tab 骨架、连接态机、overview BFF、配对页 6 位码主路径、明暗主题、i18n 底座（键架构 + 术语表 + 门禁 + 首屏内联键）</td><td>局域网 HTTPS 网关下 19 条验收通过；i18n 门禁 6 项全绿</td></tr><tr><td>P0b（中继与账户）</td><td>中继票、云端会话、实例列表与认领、订阅闸、桌面配对页</td><td>4G 中继全链路 + 五态切换通过</td></tr><tr><td>P1（打磨）</td><td>语音三件小事、任务内联展开、全局搜索、邮件多账户、英文排版与术语回归走查</td><td>语音离线可用、搜索覆盖五类对象、英文六页无溢出</td></tr></tbody></table>
+<p>每阶段独立可回滚；P0b 上线前必须先完成“新版桌面发版 + 存量升级”，否则权益闸③不能开。</p>
+<hr />
+<h2>8. 风险与待拍板</h2>
+<table><thead><tr><th>风险</th><th>影响</th><th>处置</th></tr></thead><tbody><tr><td>中继无 systemd 托管</td><td>机器重启后不自启</td><td>补 unit，加存活告警</td></tr><tr><td>60s 票续签风暴</td><td>弱网下换票级联</td><td>换票 single-flight + 提前 10s 续</td></tr><tr><td>SSE 穿中继</td><td>长连被代理切断</td><td>nginx 已 3600s；补心跳与断流重连</td></tr><tr><td>分支不对齐</td><td>壳层拉起逻辑丢失</td><td>基于 <code>feat/flex-signal-*</code> 开发或先合入</td></tr><tr><td>主题硬编码回流</td><td>浅色下出现深色块</td><td>CI 扫描十六进制色值（白名单除外）</td></tr><tr><td>对比度不达标</td><td>老年用户与户外可读性</td><td>令牌层统一校验，不做组件级微调</td></tr><tr><td>i18n 键爆炸</td><td>突破 450 键预算，译文质量下滑</td><td>键预算表 + 抽公共键 + 动态族登记</td></tr><tr><td>中英术语漂移</td><td>同一概念出现多种译法</td><td>术语表冻结 + 黑名单扫描 + MR 评审</td></tr><tr><td>英文排版溢出</td><td>按钮截断、标题撑破卡片</td><td>5.10 五条约束 + 390px 真机走查</td></tr></tbody></table>
+<p>待拍板（推荐值）：写权限仅研判/存产物/加自选；邮件只读；图表 lightweight-charts；推送先 Web Push；多品牌零硬编码；信号横向七档尺；云账户与桌面 license 同一 auth-center 账号；App 内不开放注册。</p>
+<hr />
+<h2>9. 本轮已交付</h2>
+<ul>
+<li>视觉稿 <code>docs/tarka-mobile-ui-v1.html</code> 完成双主题改造：三档切换（顶栏图标、设置·主题、演示按钮）、双套令牌、canvas 联动、首屏防闪烁、<code>?theme=light</code> 预览参数。</li>
+<li>视觉稿完成<strong>移动端 App 内的语言切换</strong>：设置 → 通知与偏好 → 语言（中文 / EN 两段控件），401 条英文字典 + 18 条动态规则。切换走「原文缓存 + 逐节点替换」，不重建页面，Tab / 滚动位置 / 详情页 / 草稿全部保留；<code>html[lang="en-US"]</code> 排版收紧（列表右列只留条 + 置信度、研判统计串独立成行）；<code>?lang=en</code> 只影响本次预览、不写入本地。</li>
+<li>已逐页核对中英六页（首页 / 自选 / 详情 / 聊天 / 文档 / 设置）：手机界面内无中文残留，残留仅四类——左侧评审说明面板、用户文件名、语言按钮自称「中文」、隐藏的 <code>data-keywords</code> 搜索词。</li>
+<li>本方案 md 为权威源，同名 html 为渲染件（见文件头 meta）。</li>
+<li>新增第 5 章 i18n 标准：三套体系收敛口径、locale 归一表、450 键预算、<code>{{}}</code> 插值统一、18 条冻结术语、数字与时间格式、不译清单、加载与切换规则、6 项 CI 门禁、英文排版约束与 8 条验收。</li>
+</ul>
+<p><strong>变更记录</strong></p>
+<ul>
+<li>v1.5：新增 i18n 标准（第 5 章）；版本号与文件名同步为 v1.5；交付阶段纳入 i18n 底座；视觉稿落地 App 内中英切换（401 条字典），并把英文排版三条实战约束回写 §5.10。</li>
+<li>v1.4：重梳结构；更正中继实施状态与分支事实；新增明暗主题规范（第 4 章）；交付阶段改为 P0a/P0b 并行；视觉稿落地双主题。</li>
+<li>v1.3：设置中心、云端账户、三层凭据（专题）。</li>
+<li>v1.2：连接态机、本地语音、配对主路径（专题）。</li>
+<li>v1.1：柔性信号、异步任务、多邮箱、中继外挂（专题）。</li>
+</ul>
+</div>
+</body>
+</html>
