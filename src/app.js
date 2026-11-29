@@ -33,6 +33,8 @@ import {
 } from './theme.js';
 import { CONN, isOnlineState, resolveRoute, createMachine } from './conn.js';
 import { loadOverview, readSnapshot, bandIndex, normalizeRow, snapshotStat, clearSnapshot } from './overview.js';
+import { renderMarkdown, escapeHtml } from './ui/markdown.js';
+import { renderSheetGrid } from './ui/sheet.js';
 
 const APP_VERSION = '0.4.0';
 
@@ -701,167 +703,8 @@ function saveHistory(immediate) {
 }
 
 /* ============================================================
- * 渲染
+ * 渲染（消息气泡 / 文件 pills / markdown 已抽至 ui/markdown.js）
  * ============================================================ */
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-/** 行内标记：`code` / **bold** / *em* / [text](http…) */
-function renderInline(src) {
-  const codes = [];
-  let out = escapeHtml(src);
-  out = out.replace(/`([^`\n]+)`/g, (_, code) => {
-    codes.push(code);
-    return `\u0000${codes.length - 1}\u0000`;
-  });
-  out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
-  out = out.replace(/(^|[^*\w])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-  out = out.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,
-    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-  out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[Number(i)]}</code>`);
-  return out;
-}
-
-/** 块级渲染：标题 / 列表 / 引用 / 分割线 / 段落。未闭合的代码块按代码块渲染（流式安全）。 */
-function renderMarkdown(src) {
-  const segments = String(src).split('```');
-  let html = '';
-  segments.forEach((segment, index) => {
-    if (index % 2 === 1) {
-      const nl = segment.indexOf('\n');
-      const body = nl >= 0 ? segment.slice(nl + 1) : segment;
-      html += `<pre><code>${escapeHtml(body.replace(/\n$/, ''))}</code></pre>`;
-    } else {
-      html += renderBlocks(segment);
-    }
-  });
-  return html;
-}
-
-/** 拆一行管道表：`| a | b |` → ['a','b']。`\|` 视为单元格内的字面竖线。 */
-function splitPipeRow(line) {
-  const s = line.trim().replace(/^\|/, '').replace(/\|$/, '').replace(/\\\|/g, '\u0001');
-  return s.split('|').map((c) => c.trim().replace(/\u0001/g, '|'));
-}
-
-function tableHtml(header, rows, aligns) {
-  const attr = (a) => (a && a !== 'left' ? ` style="text-align:${a}"` : '');
-  const th = header.map((c, k) => `<th${attr(aligns[k])}>${renderInline(c)}</th>`).join('');
-  const tb = rows
-    .map((r) => `<tr>${header.map((_, k) => `<td${attr(aligns[k])}>${renderInline(r[k] || '')}</td>`).join('')}</tr>`)
-    .join('');
-  return `<div class="md-table"><table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table></div>`;
-}
-
-/**
- * GFM 管道表：首行表头 + 第二行对齐行 + 若干数据行。
- * 表头列数必须与对齐行一致，否则不认（避免把 `---` 分割线误判成单列表格）。
- * 流式渲染时表格可能只到表头，此时 tbody 为空但结构已正确，后续补行不会重排。
- */
-function parseTable(lines, i) {
-  if (!/^\s*\|/.test(lines[i])) return null;
-  if (i + 1 >= lines.length) return null;
-  const head = splitPipeRow(lines[i]);
-  const sep = splitPipeRow(lines[i + 1]);
-  if (!sep.length || sep.length !== head.length) return null;
-  if (!sep.every((c) => /^:?-{2,}:?$/.test(c))) return null;
-
-  const aligns = sep.map((c) => {
-    const l = c.startsWith(':');
-    const r = c.endsWith(':');
-    return l && r ? 'center' : r ? 'right' : l ? 'left' : '';
-  });
-
-  const rows = [];
-  let j = i + 2;
-  while (j < lines.length && /^\s*\|/.test(lines[j])) {
-    rows.push(splitPipeRow(lines[j]));
-    j += 1;
-  }
-  return { html: tableHtml(head, rows, aligns), next: j };
-}
-
-function renderBlocks(text) {
-  const lines = text.split('\n');
-  const out = [];
-  let para = [];
-  let list = null;
-
-  const flushPara = () => {
-    if (!para.length) return;
-    out.push(`<p>${para.map(renderInline).join('<br>')}</p>`);
-    para = [];
-  };
-  const flushList = () => {
-    if (!list) return;
-    out.push(`<${list.type}>${list.items.map((i) => `<li>${renderInline(i)}</li>`).join('')}</${list.type}>`);
-    list = null;
-  };
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i].replace(/\s+$/, '');
-    if (!line.trim()) { flushPara(); flushList(); continue; }
-
-    const table = parseTable(lines, i);
-    if (table) {
-      flushPara(); flushList();
-      out.push(table.html);
-      i = table.next - 1;
-      continue;
-    }
-
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-    if (heading) {
-      flushPara(); flushList();
-      const level = Math.min(heading[1].length, 3);
-      out.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
-      continue;
-    }
-
-    const bullet = /^\s*[-*+]\s+(.*)$/.exec(line);
-    if (bullet) {
-      flushPara();
-      if (!list || list.type !== 'ul') { flushList(); list = { type: 'ul', items: [] }; }
-      list.items.push(bullet[1]);
-      continue;
-    }
-
-    const ordered = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
-    if (ordered) {
-      flushPara();
-      if (!list || list.type !== 'ol') { flushList(); list = { type: 'ol', items: [] }; }
-      list.items.push(ordered[2]);
-      continue;
-    }
-
-    if (/^\s*(?:---+|\*\*\*+)\s*$/.test(line)) {
-      flushPara(); flushList();
-      out.push('<hr>');
-      continue;
-    }
-
-    const quote = /^>\s?(.*)$/.exec(line);
-    if (quote) {
-      flushPara(); flushList();
-      out.push(`<blockquote>${renderInline(quote[1])}</blockquote>`);
-      continue;
-    }
-
-    flushList();
-    para.push(line);
-  }
-
-  flushPara();
-  flushList();
-  return out.join('');
-}
 
 function nearBottom() {
   const t = el.thread;
@@ -1424,7 +1267,7 @@ async function openPreview(relPath, name) {
       const data = await res.json();
       const doc = document.createElement('div');
       doc.className = 'doc';
-      doc.appendChild(renderSheetGrid((data && data.data) || {}));
+      doc.appendChild(renderSheetGrid((data && data.data) || {}, t));
       el.previewBody.innerHTML = '';
       el.previewBody.appendChild(doc);
     } catch (_) {
@@ -2249,76 +2092,8 @@ async function openMail(uid) {
 }
 
 /* ============================================================
- * 上传文件的 xlsx 网格渲染
- *
- * 与产物 /api/deliverables/<id>/sheet 同一套网格结构（值 + 轻重样式 +
- * 合并单元格），外层横向滚动复用 markdown 表格样式。pptx 走
- * /files/preview/pdf 三态（与产物预览同一条 LibreOffice 管道）。
+ * 上传文件的 xlsx 网格渲染 → 已抽至 ui/sheet.js（renderSheetGrid(grid, t)）
  * ============================================================ */
-
-function renderSheetGrid(grid) {
-  const frag = document.createDocumentFragment();
-  const sheets = (grid && grid.sheets) || [];
-  const colIdx = (letters) => {
-    let n = 0;
-    for (const ch of String(letters)) n = n * 26 + (ch.charCodeAt(0) - 64);
-    return n - 1;
-  };
-  sheets.forEach((sheet, si) => {
-    if (sheets.length > 1) {
-      const h = document.createElement('div');
-      h.className = 'sheet-name';
-      h.textContent = sheet.name || `Sheet ${si + 1}`;
-      frag.appendChild(h);
-    }
-    const box = document.createElement('div');
-    box.className = 'md-table';
-    const table = document.createElement('table');
-    const covered = new Set();
-    const spans = new Map();
-    (sheet.merges || []).forEach((m) => {
-      const mm = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(String(m));
-      if (!mm) return;
-      const r1 = parseInt(mm[2], 10) - 1;
-      const c1 = colIdx(mm[1]);
-      const r2 = parseInt(mm[4], 10) - 1;
-      const c2 = colIdx(mm[3]);
-      for (let r = r1; r <= r2; r += 1) {
-        for (let c = c1; c <= c2; c += 1) {
-          if (r !== r1 || c !== c1) covered.add(`${r}:${c}`);
-        }
-      }
-      spans.set(`${r1}:${c1}`, { rowspan: r2 - r1 + 1, colspan: c2 - c1 + 1 });
-    });
-    (sheet.rows || []).forEach((row, ri) => {
-      const tr = document.createElement('tr');
-      (row || []).forEach((cell, ci) => {
-        if (covered.has(`${ri}:${ci}`)) return;
-        const td = document.createElement(cell && cell.b ? 'th' : 'td');
-        if (cell && cell.v !== undefined && cell.v !== null) {
-          td.textContent = String(cell.v);
-          if (cell.t === 'n') td.classList.add('num');
-        }
-        const span = spans.get(`${ri}:${ci}`);
-        if (span) {
-          td.rowSpan = span.rowspan;
-          td.colSpan = span.colspan;
-        }
-        tr.appendChild(td);
-      });
-      table.appendChild(tr);
-    });
-    box.appendChild(table);
-    frag.appendChild(box);
-  });
-  if (grid && grid.truncated) {
-    const note = document.createElement('div');
-    note.className = 'preview-note';
-    note.textContent = t('sheet.truncated');
-    frag.appendChild(note);
-  }
-  return frag;
-}
 
 /** 打开一份产物：md 直接渲染，xlsx/pptx 走后端转 PDF（200/202/503 三态） */
 async function openArtifact(item) {

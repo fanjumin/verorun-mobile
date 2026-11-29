@@ -18,7 +18,7 @@
  * 退出码：0 通过，1 有错误
  * ============================================================ */
 
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,6 +28,15 @@ const I18N = path.join(REPO, 'src', 'i18n');
 const LOCALES = ['zh-CN', 'en-US'];
 const KEY_BUDGET = 500;
 const VERBOSE = process.argv.includes('--verbose');
+
+/** src/ui/ 下的 JS 模块清单（拆分后 t() / 键字面量可能出现在子模块里） */
+function jsModulePaths() {
+  const uiDir = path.join(REPO, 'src', 'ui');
+  if (!existsSync(uiDir)) return [];
+  return readdirSync(uiDir)
+    .filter((n) => n.endsWith('.js'))
+    .map((n) => path.join('src', 'ui', n).replace(/\\/g, '/'));
+}
 
 const errors = [];
 const warns = [];
@@ -106,12 +115,21 @@ function collectFromHtml() {
 }
 
 function collectFromJs() {
-  const file = path.join(REPO, 'src', 'app.js');
-  const js = readFileSync(file, 'utf8');
   const keys = new Set();
+  // 扫 app.js 与全部 ui/ 模块（拆分后 t() 也可能出现在子模块里，如 ui/sheet.js）
+  const files = ['src/app.js'];
+  const uiDir = path.join(REPO, 'src', 'ui');
+  if (existsSync(uiDir)) {
+    for (const name of readdirSync(uiDir)) {
+      if (name.endsWith('.js')) files.push(path.join('src', 'ui', name));
+    }
+  }
   // t('key') / t("key") —— 模板字符串和三元表达式不在此列（动态拼的不强求静态可查）
-  for (const m of js.matchAll(/\bt\(\s*'([a-zA-Z0-9_.-]+)'/g)) keys.add(m[1]);
-  for (const m of js.matchAll(/\bt\(\s*"([a-zA-Z0-9_.-]+)"/g)) keys.add(m[1]);
+  for (const rel of files) {
+    const js = readFileSync(path.join(REPO, rel), 'utf8');
+    for (const m of js.matchAll(/\bt\(\s*'([a-zA-Z0-9_.-]+)'/g)) keys.add(m[1]);
+    for (const m of js.matchAll(/\bt\(\s*"([a-zA-Z0-9_.-]+)"/g)) keys.add(m[1]);
+  }
   return keys;
 }
 
@@ -125,7 +143,7 @@ for (const k of referenced) {
  * 字符串字面量，一律算已引用——只用于「未使用键」提示，不豁免缺失键检查。 */
 function collectLiterals() {
   const keys = new Set();
-  for (const rel of ['src/app.js', 'src/index.html']) {
+  for (const rel of ['src/app.js', 'src/index.html', ...jsModulePaths()]) {
     const text = readFileSync(path.join(REPO, rel), 'utf8');
     for (const m of text.matchAll(/['"]([a-z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9]+)+)['"]/g)) {
       if (allKeys.has(m[1])) keys.add(m[1]);

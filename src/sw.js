@@ -8,7 +8,7 @@
  * 版本号变更即触发更新：改完 app.js / app.css 记得抬 CACHE 版本。
  * ============================================================ */
 
-const CACHE = 'verorun-mobile-v30';
+const CACHE = 'verorun-mobile-v31';
 
 const SHELL = [
   '/m/',
@@ -18,6 +18,8 @@ const SHELL = [
   '/m/theme.js',
   '/m/conn.js',
   '/m/overview.js',
+  '/m/ui/markdown.js',
+  '/m/ui/sheet.js',
   '/m/vendor/jsQR.js',
   // Ed25519 降级引擎：binding.js 依赖全局 nacl。index.html 同步注入，
   // 不预热的话「首次安装即断网」时配对页会缺引擎。
