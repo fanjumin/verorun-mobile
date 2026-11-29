@@ -3538,14 +3538,19 @@ function drawChartEmpty(message) {
   ctx.clearRect(0, 0, cv.width, cv.height);
 }
 
-/** 主题令牌 → canvas 颜色（组件内不写死十六进制，见方案 §4.5） */
+/**
+ * 主题令牌 → canvas 颜色。组件内不写死十六进制（方案 §4.5），
+ * 只读 app.css 里真实存在的令牌：--up/--down/--border/--muted/--text-2。
+ */
 function chartColors() {
   const cs = getComputedStyle(document.documentElement);
   const v = (name, fb) => (cs.getPropertyValue(name) || '').trim() || fb;
   return {
-    up: v('--up', '#F5484F'), down: v('--down', '#1FBF83'),
-    line: v('--line', 'rgba(255,255,255,.14)'), muted: v('--muted', '#8BA0BC'),
-    pin: v('--pin-line', v('--line', 'rgba(255,255,255,.14)')),
+    up: v('--up', '#ff6b6b'),
+    down: v('--down', '#2fbf8f'),
+    line: v('--border', 'rgba(255,255,255,.14)'),
+    muted: v('--muted', '#78838f'),
+    pin: v('--text-2', '#a8b3bf'),
   };
 }
 

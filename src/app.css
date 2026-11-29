@@ -1846,17 +1846,17 @@ body {
 .chart-tabs button {
   flex: 1;
   height: 30px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--fill-1);
+  background: var(--surface-2);
   color: var(--muted);
   font: inherit;
   font-size: 12px;
 }
 .chart-tabs button.on {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
 }
 .chart-tabs button:disabled {
   opacity: .4;
@@ -1884,7 +1884,7 @@ body {
   width: 100%;
   padding: 8px 2px;
   border: 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
   background: none;
   color: var(--text);
   font: inherit;
@@ -1905,7 +1905,7 @@ body {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.job-row.jr-live .jr-state { color: var(--accent2); }
+.job-row.jr-live .jr-state { color: var(--brand); }
 
 /* ---------- 自选远程检索结果（B4） ---------- */
 .srow {
@@ -1913,7 +1913,7 @@ body {
   align-items: center;
   gap: 8px;
   padding: 8px 2px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
 }
 .srow:last-child { border-bottom: 0; }
 .srow > div:first-child { flex: 1 1 auto; min-width: 0; }
@@ -1931,7 +1931,7 @@ body {
   width: 100%;
   padding: 9px 2px;
   border: 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
   background: none;
   color: var(--text);
   font: inherit;
