@@ -639,6 +639,8 @@
       <canvas class="stock-chart" id="stock-chart" height="150" aria-hidden="true"></canvas>
       <div class="chart-note" id="chart-note"></div>
     </div>
+    <!-- 资金流 + 一致预期/预期差（/m/api/stock/<s>/detail，两段各自降级） -->
+    <div class="card hidden" id="stock-deep" style="margin-top:12px;padding:10px 12px"></div>
     <!-- 该标的的研判历史（/m/api/stock/<s>/brief 一次带回，最多 10 条） -->
     <div class="card hidden" id="stock-jobs" style="margin-top:12px;padding:10px 12px"></div>
     <div class="stock-actions" id="stock-run" style="flex-wrap:wrap;gap:8px">

@@ -67,6 +67,7 @@ const API = {
   search: (q) => `/m/api/search?q=${encodeURIComponent(q)}&limit=10`,
   watchAdd: '/m/api/watchlist',
   stockBrief: (s) => `/m/api/stock/${encodeURIComponent(s)}/brief`,
+  stockDetail: (s) => `/m/api/stock/${encodeURIComponent(s)}/detail`,
   kline: (s, period, limit) =>
     `/m/api/kline?symbol=${encodeURIComponent(s)}&period=${encodeURIComponent(period)}&limit=${limit}`,
   intraday: (s) => `/m/api/intraday?symbol=${encodeURIComponent(s)}&days=1`,
@@ -211,6 +212,7 @@ const el = {
   stockChartWrap: $('stock-chart-wrap'),
   chartNote: $('chart-note'),
   stockJobs: $('stock-jobs'),
+  stockDeep: $('stock-deep'),
   stockWatch: $('stock-watch'),
   watchResults: $('watch-results'),
   toast: $('toast'),
@@ -3329,6 +3331,7 @@ function openStock(row) {
   // 图表与详情重置：上一只的图/任务不能带过来
   runtime.chart = { period: 'daily', status: 'idle', periods: null };
   if (el.stockJobs) { el.stockJobs.innerHTML = ''; el.stockJobs.classList.add('hidden'); }
+  if (el.stockDeep) { el.stockDeep.innerHTML = ''; el.stockDeep.classList.add('hidden'); }
   if (el.stockChartWrap) el.stockChartWrap.classList.add('hidden');
   if (el.chartTabs) el.chartTabs.classList.add('hidden');
   renderChartTabs();
@@ -3336,6 +3339,7 @@ function openStock(row) {
   el.stockSheet.classList.add('open');
   // 薄弹层先行渲染 overview 行数据，brief 再补信号/任务/行情刷新（单请求）
   loadStockBrief(row.code);
+  loadStockDetail(row.code);
   // 打开即画日K（canvas 在 class 切换后读 clientWidth，浏览器会强制回流，尺寸是对的）
   void loadChart();
 }
@@ -3425,6 +3429,73 @@ function renderStockJobs(jobs) {
     });
     el.stockJobs.appendChild(row);
   });
+}
+
+/**
+ * 详情第二屏（/m/api/stock/<s>/detail）：资金流 5 日 + 一致预期/预期差。
+ * 两段独立降级：接口 404/501/503 或缺某段（meta.degraded）时只隐藏该卡片。
+ */
+async function loadStockDetail(symbol) {
+  if (!symbol || isOffline() || !el.stockDeep) return;
+  try {
+    const res = await apiFetch(API.stockDetail(symbol));
+    if (res.status === 401) { handleAuthFailure(); return; }
+    if (!res.ok) return; // 老桌面端无此端点：安静跳过
+    const body = await res.json().catch(() => null);
+    const d = body && body.ok !== false ? body.data : null;
+    if (!d || !runtime.stock || runtime.stock.code !== symbol) return;
+    renderStockDeep(d);
+  } catch (_) { /* 网络失败不打断详情 */ }
+}
+
+/** 资金流 + 预期差；两者都空则整卡隐藏（不显示空壳） */
+function renderStockDeep(d) {
+  if (!el.stockDeep) return;
+  const flows = Array.isArray(d.moneyflow) ? d.moneyflow : [];
+  const gap = d.gap && Array.isArray(d.gap.items) ? d.gap : null;
+  el.stockDeep.innerHTML = '';
+  if (!flows.length && !gap) { el.stockDeep.classList.add('hidden'); return; }
+  el.stockDeep.classList.remove('hidden');
+
+  if (flows.length) {
+    el.stockDeep.appendChild(node('div', 'card-head')).appendChild(node('span', 'ct', t('stock.moneyflow')));
+    flows.forEach((f) => {
+      const row = node('div', 'deep-row');
+      row.appendChild(node('span', 'dr-k', (f.day || '').slice(5) || '—'));
+      const v = f.net;
+      const val = node('span', 'dr-v');
+      val.textContent = v === null || v === undefined
+        ? '—' : `${fmtNum(v, 0)} ${t('stock.wan')}`;
+      if (v !== null && v !== undefined) val.classList.add(toneOf(v));
+      row.appendChild(val);
+      el.stockDeep.appendChild(row);
+    });
+  }
+
+  if (gap) {
+    el.stockDeep.appendChild(node('div', 'card-head')).appendChild(node('span', 'ct', t('stock.expectation')));
+    if (gap.verdict || gap.narrative) {
+      const line = node('div', 'wmeta');
+      line.style.margin = '2px 0 6px';
+      line.textContent = [gap.verdict, gap.narrative].filter(Boolean).join(' · ');
+      el.stockDeep.appendChild(line);
+    }
+    gap.items.forEach((it) => {
+      const row = node('div', 'deep-row');
+      row.appendChild(node('span', 'dr-k', it.label || ''));
+      const parts = [];
+      if (it.actual !== null && it.actual !== undefined) parts.push(`${t('stock.actual')} ${fmtNum(it.actual, 2)}${it.unit || ''}`);
+      if (it.estimate !== null && it.estimate !== undefined) parts.push(`${t('stock.estimate')} ${fmtNum(it.estimate, 2)}${it.unit || ''}`);
+      const tail = node('span', 'dr-v');
+      if (it.surprise_pct !== null && it.surprise_pct !== undefined) {
+        tail.textContent = fmtPct(it.surprise_pct);
+        tail.classList.add(it.beat ? 'up' : 'down');
+      }
+      row.appendChild(node('span', 'dr-k2', parts.join('  ')));
+      row.appendChild(tail);
+      el.stockDeep.appendChild(row);
+    });
+  }
 }
 
 /** 加/移自选按钮：按当前自选表同步文案；BFF 未部署时点了给提示 */

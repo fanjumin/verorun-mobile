@@ -1907,6 +1907,36 @@ body {
 }
 .job-row.jr-live .jr-state { color: var(--brand); }
 
+/* ---------- 个股详情：资金流 / 一致预期（B6） ---------- */
+.deep-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.deep-row:last-child { border-bottom: 0; }
+.deep-row .dr-k {
+  flex: 0 0 auto;
+  min-width: 56px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.deep-row .dr-k2 {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deep-row .dr-v {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
 /* ---------- 自选远程检索结果（B4） ---------- */
 .srow {
   display: flex;
