@@ -220,6 +220,8 @@
             <input id="watch-q" type="search" autocomplete="off" spellcheck="false"
                    data-i18n-placeholder="watch.searchPh">
           </div>
+          <!-- 远程标的检索（≥2 字符打 /m/api/search）；无结果时回落为本地过滤 -->
+          <div class="card hidden" id="watch-results" style="margin-top:8px;padding:4px 12px"></div>
           <!-- 筛选口径 = 七档分组（±0.10 / ±0.33 / ±0.67），不是另算一套 -->
           <div class="wl-filters" id="watch-filters">
             <button class="on" type="button" data-wf="all"></button>
@@ -485,6 +487,40 @@
               </div>
             </div>
           </div>
+          <div class="me-group">
+            <div class="me-row">
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.cleanLight"></div>
+                <div class="mr-sub" data-i18n="me.cleanLightSub"></div>
+              </div>
+              <button class="btn-sm" id="st-clean-light" type="button"
+                      data-i18n="me.clear"></button>
+            </div>
+            <div class="me-row">
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.cleanStandard"></div>
+                <div class="mr-sub" data-i18n="me.cleanStandardSub"></div>
+              </div>
+              <button class="btn-sm" id="st-clean-standard" type="button"
+                      data-i18n="me.clear"></button>
+            </div>
+            <div class="me-row">
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.cleanDeep"></div>
+                <div class="mr-sub" data-i18n="me.cleanDeepSub"></div>
+              </div>
+              <button class="btn-sm" id="st-clean-deep" type="button"
+                      data-i18n="me.clear"></button>
+            </div>
+          </div>
+          <div class="me-group">
+            <div class="me-row">
+              <div class="mr-body">
+                <div class="mr-title" data-i18n="me.storageUsage"></div>
+                <div class="mr-sub" id="st-usage-sub"></div>
+              </div>
+            </div>
+          </div>
           <p class="note" data-i18n="me.storageNote"></p>
         </div>
 
@@ -592,7 +628,27 @@
     <div class="bands" id="stock-bands"></div>
     <div class="stock-metrics" id="stock-metrics"></div>
     <div class="card research hidden" id="stock-drivers" style="margin-top:12px"></div>
+    <!-- 图表：分时 / 日K / 周K。周期不可用（501/503）时对应档置灰，canvas 只画可用档 -->
+    <div class="chart-tabs hidden" id="chart-tabs" role="tablist">
+      <button type="button" data-ct="intraday" data-i18n="chart.intraday"></button>
+      <button type="button" data-ct="daily" data-i18n="chart.daily"></button>
+      <button type="button" data-ct="weekly" data-i18n="chart.weekly"></button>
+    </div>
+    <div class="stock-chart-wrap hidden" id="stock-chart-wrap">
+      <canvas class="stock-chart" id="stock-chart" height="150" aria-hidden="true"></canvas>
+      <div class="chart-note" id="chart-note"></div>
+    </div>
+    <!-- 资金流 + 一致预期/预期差（/m/api/stock/<s>/detail，两段各自降级） -->
+    <div class="card hidden" id="stock-deep" style="margin-top:12px;padding:10px 12px"></div>
+    <!-- 该标的的研判历史（/m/api/stock/<s>/brief 一次带回，最多 10 条） -->
+    <div class="card hidden" id="stock-jobs" style="margin-top:12px;padding:10px 12px"></div>
+    <div class="stock-actions" id="stock-run" style="flex-wrap:wrap;gap:8px">
+      <button class="btn-sm" id="stock-run-analyze" type="button" data-i18n="analysis.mode.analyze"></button>
+      <button class="btn-sm" id="stock-run-discuss" type="button" data-i18n="analysis.mode.discuss"></button>
+      <button class="btn-sm" id="stock-run-research" type="button" data-i18n="analysis.mode.research"></button>
+    </div>
     <div class="stock-actions">
+      <button class="btn-sm" id="stock-watch" type="button"></button>
       <button class="btn-sm" id="stock-close" type="button" data-i18n="action.close"></button>
       <button class="btn-sm primary" id="stock-ask" type="button" data-i18n="stock.ask"></button>
     </div>
@@ -627,8 +683,8 @@
     </div>
   </div>
 
-  <!-- 浏览面板：产物 / 桌面文件 / 邮件，三段共用同一个弹层。
-       产物 Tab 已内置同名列表；这里保留给「从对话里点开」的深链场景。 -->
+  <!-- 浏览面板：文档 / 桌面文件 / 邮件，三段共用同一个弹层。
+       文档 Tab 已内置同名列表；这里保留给「从对话里点开」的深链场景。 -->
   <div class="preview hidden" id="artifacts" role="dialog" aria-modal="true">
     <header class="preview-bar">
       <button class="icon-btn" id="artifacts-close" type="button">
@@ -638,7 +694,7 @@
         </svg>
         <span class="sr-only" data-i18n="preview.close"></span>
       </button>
-      <div class="preview-title" id="artifacts-title" data-i18n="artifacts.title"></div>
+      <div class="preview-title" id="artifacts-title" data-i18n="panel.browse"></div>
       <button class="icon-btn" id="artifacts-reload" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
              stroke-linecap="round" stroke-linejoin="round">
@@ -648,7 +704,7 @@
       </button>
     </header>
     <div class="panel-tabs" id="panel-tabs">
-      <button class="panel-tab active" id="panel-tab-artifacts" type="button" data-i18n="artifacts.title"></button>
+      <button class="panel-tab active" id="panel-tab-artifacts" type="button" data-i18n="panel.browse"></button>
       <button class="panel-tab" id="panel-tab-files" type="button" data-i18n="files.title"></button>
       <button class="panel-tab" id="panel-tab-mail" type="button" data-i18n="mail.title"></button>
     </div>

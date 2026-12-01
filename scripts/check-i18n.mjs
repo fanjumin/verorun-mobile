@@ -29,13 +29,19 @@ const LOCALES = ['zh-CN', 'en-US'];
 const KEY_BUDGET = 500;
 const VERBOSE = process.argv.includes('--verbose');
 
-/** src/ui/ 下的 JS 模块清单（拆分后 t() / 键字面量可能出现在子模块里） */
+/** 除 app.js / index.html 外还要扫的分包目录（拆分后 t() / 键字面量会出现在子模块里） */
+const JS_MODULE_DIRS = ['src/ui', 'src/core', 'src/voice', 'src/pages'];
+
 function jsModulePaths() {
-  const uiDir = path.join(REPO, 'src', 'ui');
-  if (!existsSync(uiDir)) return [];
-  return readdirSync(uiDir)
-    .filter((n) => n.endsWith('.js'))
-    .map((n) => path.join('src', 'ui', n).replace(/\\/g, '/'));
+  const out = [];
+  for (const rel of JS_MODULE_DIRS) {
+    const dir = path.join(REPO, rel);
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir)) {
+      if (name.endsWith('.js')) out.push(`${rel}/${name}`.replace(/\\/g, '/'));
+    }
+  }
+  return out;
 }
 
 const errors = [];
@@ -116,14 +122,8 @@ function collectFromHtml() {
 
 function collectFromJs() {
   const keys = new Set();
-  // 扫 app.js 与全部 ui/ 模块（拆分后 t() 也可能出现在子模块里，如 ui/sheet.js）
-  const files = ['src/app.js'];
-  const uiDir = path.join(REPO, 'src', 'ui');
-  if (existsSync(uiDir)) {
-    for (const name of readdirSync(uiDir)) {
-      if (name.endsWith('.js')) files.push(path.join('src', 'ui', name));
-    }
-  }
+  // app.js 与全部拆分模块（ui/core/voice/pages），t() 可能出现在任意子模块里
+  const files = ['src/app.js', ...jsModulePaths()];
   // t('key') / t("key") —— 模板字符串和三元表达式不在此列（动态拼的不强求静态可查）
   for (const rel of files) {
     const js = readFileSync(path.join(REPO, rel), 'utf8');

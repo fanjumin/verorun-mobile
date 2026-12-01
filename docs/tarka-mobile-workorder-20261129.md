@@ -1,107 +1,43 @@
-# Tarka 移动端工单 W-20261129-01：客户端能力补齐（P0b 侧）
+# Tarka 移动端工单 W-20261129-02：业务模块补齐（替代 W-01）
 
-**日期**：2026-11-29　**仓**：`verorun-mobile`　**依据**：`tarka-mobile-master-plan-v1.5.md`（权威源）＋ v1.3 三篇专题
-**性质**：实施工单。只覆盖**本仓客户端侧**可执行项；跨仓依赖（verorun-code / verorun-workplace）单列，不在本工单施工。
+**日期**：2026-11-29　**仓**：`verorun-mobile`（客户端）+ `VeroRun`（BFF 端点）
+**一句话**：W-01 的云端账户/中继票/语音等批次不适用（桌面端不提供这些能力），作废。本工单只做**业务模块**：让自选真正可用、补个股详情、K线图表、标的搜索与知识库。
+**依据**：两仓代码实核——BFF 已有 overview/watchlist/quotes/jobs/documents 端点；插件已有 symbol_master.search、kline_service、kb 模块可复用。
 
 ---
 
-## 1. 可行性结论
+## 0. 状态
 
-**可行，分层实施。**
-
-1. **本仓可做**：云端会话客户端、中继票注入、多邮箱透传、语音拆分、全局搜索、存储三级清理。全部是前端契约驱动开发，可像 `overview.js` 一样带 `bff_missing` 式优雅降级——服务端未就绪时不崩溃、显示「桌面端版本较旧」类空态。
-2. **跨仓依赖（阻塞项，不在本工单）**：
-   - `verorun-code`：`/m/api/*` BFF 端点（overview 客户端已就绪等服务端）、auth-center `/api/mobile/session|instances|claim|ticket|heartbeat`、`mobile_instances` 表、`mobile_relay.py` 票校验、`mobile_mail.py` 透传 `account_id`
-   - `verorun-workplace`：桌面端配对页 / 出码 UI
-3. **前置条件已满足**：5 Tab 骨架、五态连接机、明暗主题、i18n 门禁、6 位码配对均已在主干（`f9b99d7` 及之前）；`npm run sync` 整目录拷贝，新增 `src/ui/` 子目录自动随同步。
-
-## 2. 已完成
-
-| 项 | 提交 | 说明 |
+| 批次 | 内容 | 状态 |
 | --- | --- | --- |
-| 本地积压改动入库 | `f4bb400` | 握手通过后才落盘配对（假成功修复）、首页市场选择页、解除配对文案 |
-| 模块拆分第一期 | `f9b99d7` | `src/ui/markdown.js`（纯 markdown 渲染）、`src/ui/sheet.js`（xlsx 网格，t() 参数注入）；sw v31 预缓存；check-i18n 扫描范围扩至 `src/ui/` |
+| B1 核心仓 BFF | `/m/api/search`、watchlist POST/DELETE、`/m/api/stock/<s>/brief`、`/m/api/kline`、`/m/api/intraday`、`/m/api/kb/docs`、`/m/api/kb/search`；`mobile_service.py` 加对应 payload 函数；触点表更新 | ✅ 已完成（py_compile 通过，`feat/mobile-bff-modules`） |
+| B2 客户端个股详情 | 详情页升级：报价刷新、信号、研判历史、三模式发起、问 Athena、加/移自选 | ✅ 已完成 |
+| B3 客户端 K线/分时 | canvas 自绘（零第三方），分时/日K/周K 三档，501/503 周期置灰 | ✅ 已完成 |
+| B4 自选搜索+加自选 | 搜索框接 `/m/api/search`（warming 提示），结果行加自选；详情页加/移自选 | ✅ 已完成 |
+| B5 知识库 | 文档页新增「研报」段：kb docs 列表 + 语义检索 | ✅ 已完成 |
 
-## 3. 施工批次（每批 ≤3 个文件，独立可验收、可回滚）
+客户端提交：`f26c935`（`feat/mobile-p0b-client`）；i18n 门禁 296 键全绿；sw 缓存 v34。
 
-### T1 多邮箱 account_id 客户端透传（1 批）
+## 1. 核心仓改动清单（B1，已完成）
 
-| 项 | 内容 |
+| 文件 | 内容 |
 | --- | --- |
-| 文件 | `src/app.js`（邮件区块）、`src/i18n/*.json` |
-| 内容 | 邮件页加账户切换器；`/m/mail/inbox`、`/m/mail/<uid>`、`/m/mail/attachment` 请求统一带 `account_id`；UID 与账户绑定传递，切账户同时切列表来源。服务端未透传时行为不变（现况） |
-| 验收 | 切换账户不串信（待服务端就绪后复验）；未传 `account_id` 时回默认账户 |
-| 依赖 | 服务端 `/m/mail/accounts` + `account_id`（verorun-code，可后行） |
+| `plugins/stock_analysis/mobile_service.py` | 新增 `search_payload` / `watchlist_add_payload`（ValueError→400、LookupError→409）/ `watchlist_remove_payload`（幂等）/ `stock_brief_payload`（行情+信号+该标的任务）/ `kline_for_mobile` / `intraday_for_mobile`（异常上抛）/ `kb_docs_payload` / `kb_search_payload` |
+| `admin/routes/mobile_api.py` | 上述 8 组路由；K线族按异常类型映射 501/503/502/400；symbol 校验统一 `_valid_symbol` |
+| `shared/plugin_access.py` | 触点描述更新（只读聚合 + 两个写入口） |
 
-### T2 云端会话客户端 core/cloud.js（1~2 批）
+纪律：写权限仍收口在「发起研判 + 加/移自选」，不开放改信号、改配置；全部端点在 `/m/` scope 内，未扩 `ALLOWED_SCOPE`。
 
-| 项 | 内容 |
-| --- | --- |
-| 文件 | `src/core/cloud.js`〔新〕、`src/app.js`（设置-账户卡） |
-| 内容 | 对接 `/api/mobile/session`、`/api/mobile/instances`、`/api/mobile/instances/claim`；`401 login_required` 映射为「登录已过期」，与设备绑定失效（`auth_invalid`）严格区分；退出登录保留 binding。Cookie 凭据（`credentials:'include'`），不写 localStorage、不进 URL |
-| 验收 | 未登录：账户卡变「登录/注册」，业务区锁定；登录态与配对态互不覆盖；服务端缺端点 → 优雅空态 |
-| 依赖 | auth-center `/api/mobile/*`（verorun-code） |
+## 2. 客户端批次（本仓）
 
-### T3 中继票 core/relay.js（1 批，依赖 T2）
-
-| 项 | 内容 |
-| --- | --- |
-| 文件 | `src/core/relay.js`〔新〕、`src/core/connection.js`（如探测迁移） |
-| 内容 | `POST /api/mobile/relay/ticket` 换票；`X-Relay-Ticket` 头注入 `/relay/i/<iid>/*` 请求；60s 票提前 10s 续签 + 换票 single-flight（防弱网级联）；`403 relay_ticket_invalid / 409 instance_offline` 映射到五态机，不跳配对、不清绑定 |
-| 验收 | 票过期自动续一次；仍失败 → 「桌面端未连接」横幅；中继失败回落直连 |
-| 依赖 | 中继票校验（verorun-code `mobile_relay.py`） |
-
-### T4 语音拆分 voice/（1~2 批）
-
-| 项 | 内容 |
-| --- | --- |
-| 文件 | `src/voice/engine.js`〔新〕、`src/voice/dictation.js`〔新〕、`src/app.js` |
-| 内容 | 按 `tarka-mobile-connectivity-voice-20261126.md` §2.3：可用性解析顺序 `asr/info → 本地缓存 → 包内 manifest → 隐藏`；首次加载真实进度 + 取消；断连时麦克风可用，识别文本进草稿并提示「文字已保留」；常驻「本地识别 · 录音不上传」标识 |
-| 验收 | 桌面关机仍可语音；APK 内置模型不被 `/m/asr/info` 闸死；草稿不丢 |
-| 依赖 | 无（纯客户端） |
-
-### T5 全局搜索（1~2 批）
-
-| 项 | 内容 |
-| --- | --- |
-| 文件 | `src/core/search.js`〔新〕、`src/pages/search.js`〔按 app.js 内联页抽〕、`src/i18n/*.json` |
-| 内容 | 顶栏搜索入口；标的/产物/文件/邮件/会话五类聚合（BFF 未就绪时逐类降级）；2 字符起搜、300ms 防抖、每类 ≤10 条；最近搜索本地存 8 条；不跨账号不跨实例 |
-| 验收 | 每类独立失败不整页报错；切账号/解绑后最近搜索清空 |
-| 依赖 | 服务端聚合端点可后行（客户端先按现有端点拼） |
-
-### T6 存储三级清理 + 设置子页完善（1~2 批）
-
-| 项 | 内容 |
-| --- | --- |
-| 文件 | `src/core/storage.js`〔新〕、`src/app.js`（设置-存储页） |
-| 内容 | 轻/标准/深三级清理白名单（预览缓存 / 快照+历史 / +ASR+壳缓存）；**任何级别不动 binding 与 IndexedDB 私钥**，解绑才清；`navigator.storage.estimate()` 分类统计；释放量反馈 |
-| 验收 | 清「深度」后配对仍有效、免重配；占用数字准确 |
-| 依赖 | 无（纯客户端） |
-
-## 4. 全局约束（每批红线）
-
-1. 零硬编码：品牌走 `/m/brand`，文案走 i18n，键预算 ≤500，术语冻结表生效。
-2. 每次改 `src/` 后抬 `sw.js` CACHE 版本并入 `SHELL` 预缓存。
-3. 连接态是唯一网络错误出口：新增请求一律经连接态映射，不各自弹错；`401` 才清绑定。
-4. commit message 一律英文；每批结束跑 `node scripts/check-i18n.mjs`。
-5. 客户端先行的批次必须带「服务端未就绪」降级路径，禁止报错掩盖为空态。
-
-## 5. 跨仓依赖清单（移交 verorun-code / workplace，非本工单）
-
-| 依赖 | 阻塞 | 仓 |
+| 批次 | 文件 | 验收 |
 | --- | --- | --- |
-| `/m/api/overview` 等 BFF 端点 | T1/T5 联调、首页真数据 | verorun-code |
-| auth-center `/api/mobile/*` + `mobile_instances` 表 + 部署码认领 | T2/T3 | verorun-code |
-| `mobile_relay.py` 票校验（introspection 方案） | T3 联调 | verorun-code |
-| `mobile_mail.py` 透传 `account_id`、`/m/mail/accounts` | T1 联调 | verorun-code |
-| 桌面端配对页 / 出码 UI | 云账户全流程走查 | verorun-workplace |
+| B2 | `src/app.js`、`src/index.html` | 点自选行 → 详情：报价/涨跌/信号条/驱动因子；「发起研判」三按钮可用（幂等复用）；任务历史 10 条；「问 Athena」带标的名 |
+| B3 | `src/app.js`（chart）、`src/index.html` | 分时（均价+昨收虚线）/日K/周K 切换；501/503 → 该档置灰；主题切换重绘；空态不画假轴 |
+| B4 | `src/app.js` | 搜索 ≥2 字符防抖；warming 提示；加自选 409 →「已在自选」；详情页加/移自选与列表同步 |
+| B5 | `src/app.js`、`src/index.html` | 研报列表（状态/条数）；检索返回片段；503 →「知识库不可用」 |
 
-## 6. 验收基线
+## 3. 全局约束（不变）
 
-- 静态：`node scripts/check-i18n.mjs` 全绿；全部 `src/**/*.js` 通过 ESM 语法装载（Node import 不抛 SyntaxError）。
-- 真机：HTTPS 网关 / 中继 / raw http 三来源走查；明暗双主题下新增页面无残留块；英文无溢出。
-- 回滚：每批独立 commit，`git revert` 单批可回。
-
-## 7. 待拍板（沿用 v1.5 §8，不阻塞 T1/T4/T6）
-
-写权限边界、图表库、推送通道、中继票校验方式（建议 introspection）、文件删除能力、清缓存口径——P0b 联调前需确认。
+- 零硬编码、i18n 键预算 ≤500、门禁全绿；改 src 后抬 sw CACHE；401 才清绑定；commit 英文。
+- 客户端对未部署端点一律优雅降级（404/501 → 置灰/空态），不报红。

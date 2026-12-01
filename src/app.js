@@ -31,12 +31,19 @@ import {
 import {
   initTheme, applyTheme, themeMode, resolvedTheme, setBrandColor, onThemeChange,
 } from './theme.js';
-import { CONN, isOnlineState, resolveRoute, createMachine } from './conn.js';
+import { CONN, isOnlineState, resolveRoute, probeBase, isLanBase, createMachine } from './conn.js';
 import { loadOverview, readSnapshot, bandIndex, normalizeRow, snapshotStat, clearSnapshot } from './overview.js';
+import { clearLevel, localStats, usage as storageUsage } from './core/storage.js';
 import { renderMarkdown, escapeHtml } from './ui/markdown.js';
 import { renderSheetGrid } from './ui/sheet.js';
 
 const APP_VERSION = '0.4.0';
+
+/**
+ * 垂直业务插件前缀。核心只认 /m/api/x/<插件名>/* 这条通用规则，
+ * 换行业时只改这一个常量，核心与 nginx 均不动。
+ */
+const MOBILE_PLUGIN = '/m/api/x/stock_analysis';
 
 const API = {
   brand: '/m/brand',
@@ -56,12 +63,22 @@ const API = {
   mailRead: (uid) => `/m/mail/${encodeURIComponent(uid)}`,
   mailAttachment: (uid, name) => `/m/mail/attachment/${encodeURIComponent(uid)}/${encodeURIComponent(name)}`,
   asrInfo: '/m/asr/info',
-  // 产物清单走 BFF：设备 token 只认 /m/api/*，不再直连 agent_matrix 端点。
+  // 文档清单走 BFF：设备 token 只认 /m/api/*，不再直连 agent_matrix 端点。
   // 下载/预览仍是既有路径（scope 已放行），BFF 不代理二进制。
   documents: '/m/api/documents',
   watchlist: '/m/api/watchlist',
   jobs: '/m/api/analysis/jobs',
   artifacts: '/m/api/documents',
+  // B2/B3/B4（工单 W-20261129-02）：个股详情、检索、K线
+  // 垂直业务接口：一律走插件通用前缀 /m/api/x/<插件名>/*
+  // 核心不认识 symbol/kline 等金融语义；换行业只换插件，核心与页面路径规则不变。
+  search: (q) => `${MOBILE_PLUGIN}/search?q=${encodeURIComponent(q)}&limit=10`,
+  watchAdd: `${MOBILE_PLUGIN}/watchlist`,
+  stockBrief: (s) => `${MOBILE_PLUGIN}/stock/${encodeURIComponent(s)}/brief`,
+  stockDetail: (s) => `${MOBILE_PLUGIN}/stock/${encodeURIComponent(s)}/detail`,
+  kline: (s, period, limit) =>
+    `${MOBILE_PLUGIN}/kline?symbol=${encodeURIComponent(s)}&period=${encodeURIComponent(period)}&limit=${limit}`,
+  intraday: (s) => `${MOBILE_PLUGIN}/intraday?symbol=${encodeURIComponent(s)}&days=1`,
   artifactText: (id) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/text`,
   artifactPreview: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/preview/${encodeURIComponent(fmt)}`,
   artifactDownload: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/download/${encodeURIComponent(fmt)}`,
@@ -172,6 +189,10 @@ const el = {
   stSnapSub: $('st-snap-sub'),
   stSnapClear: $('st-snap-clear'),
   stPrefsSub: $('st-prefs-sub'),
+  stCleanLight: $('st-clean-light'),
+  stCleanStandard: $('st-clean-standard'),
+  stCleanDeep: $('st-clean-deep'),
+  stUsageSub: $('st-usage-sub'),
   dgVersion: $('dg-version'),
   dgInstance: $('dg-instance'),
   dgConn: $('dg-conn'),
@@ -191,6 +212,14 @@ const el = {
   stockDrivers: $('stock-drivers'),
   stockClose: $('stock-close'),
   stockAsk: $('stock-ask'),
+  chartTabs: $('chart-tabs'),
+  stockChart: $('stock-chart'),
+  stockChartWrap: $('stock-chart-wrap'),
+  chartNote: $('chart-note'),
+  stockJobs: $('stock-jobs'),
+  stockDeep: $('stock-deep'),
+  stockWatch: $('stock-watch'),
+  watchResults: $('watch-results'),
   toast: $('toast'),
   insecure: $('insecure'),
   errorBar: $('error-bar'),
@@ -251,6 +280,8 @@ const runtime = {
   jobsStatus: 'idle',   // idle | loading | done | missing | error
   submitting: '',       // 正在提交的 mode，用来禁用卡片防连点
   stock: null,          // 当前打开详情的自选行
+  chart: { period: 'daily', status: 'idle', periods: null }, // 图表态：档位 + 可用周期
+  searchCtl: { timer: 0, seq: 0, last: '' },  // 自选远程检索防抖
 };
 
 /** 「能不能发请求」：只有两个真在线态算；connecting 视为在线（避免一进来就禁用输入） */
@@ -288,23 +319,26 @@ function apiFetch(path, options) {
 }
 
 /* ============================================================
- * 基址选择：中继 → 直连 → 离线（W8，2026-11-25 裁决 Q2=A）
+ * 基址选择：直连 → 中继 → 离线（工单 W-20261129-05，2026-11-29 裁决）
  *
  * 一台手机记两个地址：`home`（家里/局域网的直连源）与 `relay`（中转域名）。
- * 每次启动按顺序探一次，选第一个「真是那台机器」的；都不通进 offline 态——
- * **不静默连到别的实例**，也不把用户扔在空白页（历史与产物仍可看）。
+ * 每次启动先探直连（同一 Wi-Fi 走局域网直连代理，最快），不通再探中继；
+ * 都不通进 offline 态 —— **不静默连到别的实例**，也不把用户扔在空白页
+ * （历史与产物仍可看）。
  *
  * 状态的唯一出口是 runtime.conn（五态机，见 conn.js）：
  * 界面、发送按钮、横幅、诊断卡全部订阅它，不各自维护 boolean。
- * ★ 探测与优先级（中继优先、直连兜底）统一实现在 conn.js 的
- *   probeBase / resolveRoute（Q2=A 裁决语义，勿在别处另起一套探测）。
+ * ★ 探测与优先级（直连优先、中继兜底）统一实现在 conn.js 的
+ *   probeBase / resolveRoute（勿在别处另起一套探测）。
  * ============================================================ */
 
-/** 走通的基址记下来（地址缓存）；直连地址单独留一份，回家时兜底还在。 */
+/** 走通的基址记下来（地址缓存）；直连地址单独留一份，回家时兜底还在。
+ *  注意：直连基址为空（同源安装）时不要覆盖 `home` —— 否则下次启动会拿
+ *  空串当直连地址，把「上次真的用过的局域网地址」抹掉。 */
 function persistRoute(binding, route) {
   const next = Object.assign({}, binding, { base: route.base, via: route.via });
   if (route.via === 'direct') {
-    next.home = route.base;
+    if (route.base) next.home = route.base;
   } else if (route.via === 'relay') {
     next.relay = route.base;
     if (binding.home) next.home = binding.home;
@@ -324,7 +358,12 @@ async function detectRoute(opts = {}) {
     return { ok: false, base: '', via: '', latency: 0, degraded: false };
   }
   if (!opts.quiet) runtime.conn.transition(CONN.CONNECTING, { reason: 'probe' });
-  const route = await resolveRoute(binding, { timeout: opts.timeout || 1500 });
+  // 直连 700ms / 中继 1500ms（工单 W-20261129-05 §2.3）：同网时先探局域网代理，
+  // 探不通再花更长的预算去探中继，避免直连失败把外网场景拖慢。
+  const route = await resolveRoute(binding, {
+    directTimeout: opts.directTimeout || 700,
+    relayTimeout: opts.timeout || 1500,
+  });
   if (route.ok) {
     runtime.binding = persistRoute(binding, route);
     runtime.online = true;
@@ -374,6 +413,33 @@ async function retryConnection() {
     if (el.connRetry) el.connRetry.disabled = false;
     if (el.connStrip) delete el.connStrip.dataset.busy;
   }
+}
+
+/**
+ * 当前走中继时，偷偷探一次局域网直连；通了就静默切回直连（工单 §2.3 自动切换）。
+ *
+ * 为什么不在切换时 location.reload()：正在流式输出的回答会被打断。这里只换
+ * runtime.binding.base —— 已发出的 fetch 继续用旧基址收完，后续请求（下一轮
+ * 对话、文件列表）立刻走局域网。中继兜底信息保留在 binding.relay 里不丢。
+ *
+ * @returns {Promise<boolean>} 是否发生了切换
+ */
+async function upgradeToDirect() {
+  const b = runtime.binding;
+  if (!b || !b.home || !b.relay) return false;
+  if (runtime.conn.snapshot().via !== 'relay') return false;
+  const out = await probeBase(b.home, b.instance_id, 700);
+  if (!out.ok) return false;
+  runtime.binding = persistRoute(b, { base: b.home, via: 'direct' });
+  runtime.online = true;
+  runtime.conn.transition(out.latency > 1500 ? CONN.DEGRADED : CONN.DIRECT, {
+    via: 'direct',
+    base: b.home,
+    latency: out.latency || 0,
+    instanceId: b.instance_id || '',
+    reason: 'upgrade',
+  });
+  return true;
 }
 
 /* ============================================================
@@ -1805,7 +1871,7 @@ function openPanel(tab) {
   if (el.tabMail) el.tabMail.classList.toggle('active', tab === 'mail');
   if (el.artifactsTitle) {
     el.artifactsTitle.textContent =
-      t(tab === 'files' ? 'files.title' : tab === 'mail' ? 'mail.title' : 'artifacts.title');
+      t(tab === 'files' ? 'files.title' : tab === 'mail' ? 'mail.title' : 'panel.browse');
   }
   if (tab === 'artifacts') {
     renderArtifactList();
@@ -2500,9 +2566,15 @@ function applyPairPayload(text) {
   const httpsBase = bases.find(
     (u) => /^https:\/\//i.test(u) && u.replace(/\/+$/, '') !== relayOrigin) || '';
   const httpBase = bases.find((u) => /^http:\/\//i.test(u)) || '';
-  const chosen = location.protocol === 'https:'
-    ? (relayBase || httpsBase || (inShell ? httpBase : ''))
-    : (httpBase || relayBase || httpsBase);
+  // 工单 W-20261129-05 §2.3：APK 壳优先局域网直连（https 局域网 → http 局域网 → 中继），
+  // 同一 Wi-Fi 下配对完成即刻走局域网，首字耗时不再绕公网。
+  // 普通浏览器（无 VeroRunShell 标记）行为不变：https 页面受混合内容限制，
+  // 仍只认同源 https 基址（中继 / https 局域网网关）。
+  const chosen = inShell
+    ? (httpsBase || httpBase || relayBase)
+    : (location.protocol === 'https:'
+      ? (relayBase || httpsBase)
+      : (httpBase || relayBase || httpsBase));
   if (!chosen) return 'nobase';
   el.pairAddr.value = chosen;
   return 'ok';
@@ -2643,6 +2715,12 @@ function shortId(id) {
   return s.length > 10 ? `…${s.slice(-8)}` : s;
 }
 
+/** 当前路由的 i18n key：局域网直连 / 直连 / 中继（工单 W-20261129-05）。 */
+function routeKeyOf(snap) {
+  if (snap.via === 'direct' && isLanBase(snap.base)) return 'conn.route.lan';
+  return `conn.route.${snap.via}`;
+}
+
 function timeAgo(ts) {
   const diff = Math.max(0, Date.now() - Number(ts || 0));
   const min = Math.floor(diff / 60000);
@@ -2659,8 +2737,9 @@ function updateConnUI(snap) {
       el.connRoute.textContent = t('conn.offlineHint');
     } else if (snap.via) {
       // 没有 RTT（例如同源兼容路径的 0ms）也要说清走的是哪条路，
-      // 否则右侧只剩一个箭头，用户看不出「连的是桌面端还是中继」
-      const route = t(`conn.route.${snap.via}`);
+      // 否则右侧只剩一个箭头，用户看不出「连的是桌面端还是中继」。
+      // 工单 W-20261129-05：局域网地址要明说「局域网直连」，别只写「直连」。
+      const route = t(routeKeyOf(snap));
       el.connRoute.textContent = snap.latency
         ? `${route} · ${t('conn.latency', { ms: snap.latency })}`
         : route;
@@ -2668,7 +2747,7 @@ function updateConnUI(snap) {
       el.connRoute.textContent = '';
     }
   }
-  if (el.diagRoute) el.diagRoute.textContent = snap.via ? t(`conn.route.${snap.via}`) : t('conn.route.none');
+  if (el.diagRoute) el.diagRoute.textContent = snap.via ? t(routeKeyOf(snap)) : t('conn.route.none');
   if (el.diagLatency) el.diagLatency.textContent = snap.latency ? t('conn.latency', { ms: snap.latency }) : '—';
   if (el.diagSync) el.diagSync.textContent = snap.lastSync ? timeAgo(snap.lastSync) : t('conn.never');
   if (el.diagInstance) el.diagInstance.textContent = shortId(snap.instanceId) || '—';
@@ -3013,9 +3092,15 @@ async function loadWatch(force = false) {
       renderWatch();
       return;
     }
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
       runtime.watchStatus = 'error';
       handleAuthFailure();
+      return;
+    }
+    // 403 是 scope 越权，不是绑定失效：报错但不清绑定（见文件头约定）
+    if (res.status === 403) {
+      runtime.watchStatus = 'error';
+      renderWatch();
       return;
     }
     if (!res.ok) throw new Error(String(res.status));
@@ -3206,9 +3291,15 @@ async function loadJobs(force = false) {
       renderJobs();
       return;
     }
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
       runtime.jobsStatus = 'error';
       handleAuthFailure();
+      return;
+    }
+    // 403 是 scope 越权，不是绑定失效：报错但不清绑定（见文件头约定）
+    if (res.status === 403) {
+      runtime.jobsStatus = 'error';
+      renderJobs();
       return;
     }
     if (!res.ok) throw new Error(String(res.status));
@@ -3224,9 +3315,9 @@ async function loadJobs(force = false) {
 }
 
 /** 提交研判。参数只发 symbol + mode，其余（scope 归属、复用判定）都在后端。 */
-async function submitAnalysis(mode) {
+async function submitAnalysis(mode, symbolArg) {
   if (runtime.submitting) return;
-  const symbol = (el.analysisSymbol && el.analysisSymbol.value || '').trim();
+  const symbol = (symbolArg || (el.analysisSymbol && el.analysisSymbol.value) || '').trim();
   if (!symbol) {
     notify(t('analysis.needSymbol'));
     if (el.analysisSymbol) el.analysisSymbol.focus();
@@ -3249,8 +3340,13 @@ async function submitAnalysis(mode) {
       notify(t('analysis.unsupported'));
       return;
     }
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
       handleAuthFailure();
+      return;
+    }
+    // 403 是 scope 越权，不是绑定失效：只提示，不跳配对、不清绑定
+    if (res.status === 403) {
+      notify(t('error.scope'));
       return;
     }
     const body = await res.json().catch(() => null);
@@ -3281,6 +3377,26 @@ function openAnalysis(symbol) {
 function openStock(row) {
   runtime.stock = row;
   if (!el.stockSheet) return;
+  renderStockHead(row);
+  syncStockWatchBtn();
+
+  // 图表与详情重置：上一只的图/任务不能带过来
+  runtime.chart = { period: 'daily', status: 'idle', periods: null };
+  if (el.stockJobs) { el.stockJobs.innerHTML = ''; el.stockJobs.classList.add('hidden'); }
+  if (el.stockDeep) { el.stockDeep.innerHTML = ''; el.stockDeep.classList.add('hidden'); }
+  if (el.stockChartWrap) el.stockChartWrap.classList.add('hidden');
+  if (el.chartTabs) el.chartTabs.classList.add('hidden');
+  renderChartTabs();
+
+  el.stockSheet.classList.add('open');
+  // 薄弹层先行渲染 overview 行数据，brief 再补信号/任务/行情刷新（单请求）
+  loadStockBrief(row.code);
+  loadStockDetail(row.code);
+  // 打开即画日K（canvas 在 class 切换后读 clientWidth，浏览器会强制回流，尺寸是对的）
+  void loadChart();
+}
+
+function renderStockHead(row) {
   el.stockName.textContent = row.name || row.code || '';
   el.stockCode.textContent = row.code || '';
   el.stockPrice.textContent = fmtNum(row.last, 2);
@@ -3318,16 +3434,362 @@ function openStock(row) {
     });
     el.stockDrivers.appendChild(grid);
   }
-
-  el.stockSheet.classList.add('open');
 }
+
+/* ---------------- 个股详情：brief / 任务 / 自选 ---------------- */
+
+/**
+ * 详情聚合（/m/api/stock/<s>/brief）：行情刷新 + 最新信号 + 该标的最近任务。
+ * BFF 未部署（404/501）→ 安静退出，弹层保留 overview 行数据，不报红。
+ */
+async function loadStockBrief(symbol) {
+  if (!symbol || isOffline()) return;
+  try {
+    const res = await apiFetch(API.stockBrief(symbol));
+    if (res.status === 401) { handleAuthFailure(); return; }
+    if (!res.ok) return; // 404/501/502/503：保持弹层现有内容
+    const body = await res.json().catch(() => null);
+    const d = body && body.ok !== false ? body.data : null;
+    if (!d || !runtime.stock || runtime.stock.code !== symbol) return;
+    runtime.stock = Object.assign({}, runtime.stock, d);
+    renderStockHead({ code: symbol, name: d.name, last: d.last, chg: d.chg,
+      score: d.directionScore, confidence: d.confidence, drivers: runtime.stock.drivers });
+    renderStockJobs(d.jobs || []);
+  } catch (_) { /* 网络失败不打断弹层 */ }
+}
+
+/** 该标的的最近研判任务（brief.jobs），运行中的带进度，点击跳分析页 */
+function renderStockJobs(jobs) {
+  if (!el.stockJobs) return;
+  el.stockJobs.innerHTML = '';
+  if (!jobs.length) { el.stockJobs.classList.add('hidden'); return; }
+  el.stockJobs.classList.remove('hidden');
+  el.stockJobs.appendChild(node('div', 'card-head')).appendChild(node('span', 'ct', t('stock.jobs')));
+  jobs.slice(0, 10).forEach((j) => {
+    const row = node('button', 'job-row');
+    row.type = 'button';
+    const pct = j.progress !== null && j.progress !== undefined ? ` · ${Math.round(j.progress)}%` : '';
+    const typeLabel = ['analyze', 'discuss', 'research'].includes(j.type)
+      ? t(`analysis.mode.${j.type}`) : jobStateLabel(j.type);
+    row.appendChild(node('span', 'jr-type', `${typeLabel}${pct}`));
+    row.appendChild(node('span', 'jr-state', jobStateLabel(j.state)));
+    if (j.state === 'running' || j.state === 'queued') row.classList.add('jr-live');
+    row.addEventListener('click', () => {
+      const code = runtime.stock && runtime.stock.code;
+      closeStock();
+      openAnalysis(code);
+    });
+    el.stockJobs.appendChild(row);
+  });
+}
+
+/**
+ * 详情第二屏（/m/api/stock/<s>/detail）：资金流 5 日 + 一致预期/预期差。
+ * 两段独立降级：接口 404/501/503 或缺某段（meta.degraded）时只隐藏该卡片。
+ */
+async function loadStockDetail(symbol) {
+  if (!symbol || isOffline() || !el.stockDeep) return;
+  try {
+    const res = await apiFetch(API.stockDetail(symbol));
+    if (res.status === 401) { handleAuthFailure(); return; }
+    if (!res.ok) return; // 老桌面端无此端点：安静跳过
+    const body = await res.json().catch(() => null);
+    const d = body && body.ok !== false ? body.data : null;
+    if (!d || !runtime.stock || runtime.stock.code !== symbol) return;
+    renderStockDeep(d);
+  } catch (_) { /* 网络失败不打断详情 */ }
+}
+
+/** 资金流 + 预期差；两者都空则整卡隐藏（不显示空壳） */
+function renderStockDeep(d) {
+  if (!el.stockDeep) return;
+  const flows = Array.isArray(d.moneyflow) ? d.moneyflow : [];
+  const gap = d.gap && Array.isArray(d.gap.items) ? d.gap : null;
+  el.stockDeep.innerHTML = '';
+  if (!flows.length && !gap) { el.stockDeep.classList.add('hidden'); return; }
+  el.stockDeep.classList.remove('hidden');
+
+  if (flows.length) {
+    el.stockDeep.appendChild(node('div', 'card-head')).appendChild(node('span', 'ct', t('stock.moneyflow')));
+    flows.forEach((f) => {
+      const row = node('div', 'deep-row');
+      row.appendChild(node('span', 'dr-k', (f.day || '').slice(5) || '—'));
+      const v = f.net;
+      const val = node('span', 'dr-v');
+      val.textContent = v === null || v === undefined
+        ? '—' : `${fmtNum(v, 0)} ${t('stock.wan')}`;
+      if (v !== null && v !== undefined) val.classList.add(toneOf(v));
+      row.appendChild(val);
+      el.stockDeep.appendChild(row);
+    });
+  }
+
+  if (gap) {
+    el.stockDeep.appendChild(node('div', 'card-head')).appendChild(node('span', 'ct', t('stock.expectation')));
+    if (gap.verdict || gap.narrative) {
+      const line = node('div', 'wmeta');
+      line.style.margin = '2px 0 6px';
+      line.textContent = [gap.verdict, gap.narrative].filter(Boolean).join(' · ');
+      el.stockDeep.appendChild(line);
+    }
+    gap.items.forEach((it) => {
+      const row = node('div', 'deep-row');
+      row.appendChild(node('span', 'dr-k', it.label || ''));
+      const parts = [];
+      if (it.actual !== null && it.actual !== undefined) parts.push(`${t('stock.actual')} ${fmtNum(it.actual, 2)}${it.unit || ''}`);
+      if (it.estimate !== null && it.estimate !== undefined) parts.push(`${t('stock.estimate')} ${fmtNum(it.estimate, 2)}${it.unit || ''}`);
+      const tail = node('span', 'dr-v');
+      if (it.surprise_pct !== null && it.surprise_pct !== undefined) {
+        tail.textContent = fmtPct(it.surprise_pct);
+        tail.classList.add(it.beat ? 'up' : 'down');
+      }
+      row.appendChild(node('span', 'dr-k2', parts.join('  ')));
+      row.appendChild(tail);
+      el.stockDeep.appendChild(row);
+    });
+  }
+}
+
+/** 加/移自选按钮：按当前自选表同步文案；BFF 未部署时点了给提示 */
+function syncStockWatchBtn() {
+  if (!el.stockWatch || !runtime.stock) return;
+  const code = runtime.stock.code;
+  const inList = (runtime.watchRows || []).some((r) => r.code === code);
+  el.stockWatch.textContent = inList ? t('watch.remove') : t('watch.add');
+  el.stockWatch.dataset.mode = inList ? 'remove' : 'add';
+}
+
+/** 自选写操作：POST/DELETE /m/api/watchlist；成功后同步本地表与按钮 */
+async function toggleStockWatch() {
+  const s = runtime.stock;
+  if (!s || !el.stockWatch) return;
+  if (isOffline()) { notify(t('analysis.offline')); return; }
+  const remove = el.stockWatch.dataset.mode === 'remove';
+  try {
+    const url = remove ? `${API.watchAdd}?symbol=${encodeURIComponent(s.code)}` : API.watchAdd;
+    const res = await apiFetch(url, remove
+      ? { method: 'DELETE' }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: s.code, alias: s.name || '' }) });
+    if (!remove && res.status === 409) {
+      notify(t('watch.already'));
+      return;
+    }
+    if (!res.ok) {
+      if (res.status === 401) { handleAuthFailure(); return; }
+      notify(t('watch.changeFailed'));
+      return;
+    }
+    notify(remove ? t('watch.removed') : t('watch.added'));
+    if (remove) {
+      runtime.watchRows = (runtime.watchRows || []).filter((r) => r.code !== s.code);
+    } else if (runtime.watchRows) {
+      runtime.watchRows.unshift({ code: s.code, name: s.name || s.code, last: s.last ?? null, chg: s.chg ?? null, score: s.score ?? null, confidence: null });
+    }
+    syncStockWatchBtn();
+    renderWatch();
+  } catch (_) {
+    notify(t('watch.changeFailed'));
+  }
+}
+
+/* ---------------- K线 / 分时（canvas 自绘，零第三方） ---------------- */
+
+const CHART_PERIODS = ['intraday', 'daily', 'weekly'];
+const KLINE_PARAM = { daily: 'daily', weekly: 'weekly' };
+
+function renderChartTabs() {
+  if (!el.chartTabs || !runtime.stock) return;
+  el.chartTabs.classList.remove('hidden');
+  const avail = runtime.chart.periods;
+  el.chartTabs.querySelectorAll('button[data-ct]').forEach((btn) => {
+    const p = btn.dataset.ct;
+    // available_periods 由 BFF 下发；未知（老版本）时全部可点，等请求结果再置灰
+    btn.disabled = Array.isArray(avail) && p !== 'intraday' && !avail.includes(KLINE_PARAM[p]);
+    btn.classList.toggle('on', runtime.chart.period === p);
+  });
+}
+
+function setChartPeriod(period) {
+  if (!CHART_PERIODS.includes(period) || runtime.chart.period === period) return;
+  runtime.chart.period = period;
+  renderChartTabs();
+  loadChart();
+}
+
+/** 图表入口：intraday → 分时；daily/weekly → K 线。失败语义就地写在 note 上。 */
+async function loadChart() {
+  const s = runtime.stock;
+  if (!s || isOffline() || !el.stockChartWrap) return;
+  const period = runtime.chart.period;
+  const code = s.code;
+  runtime.chart.status = 'loading';
+  el.stockChartWrap.classList.remove('hidden');
+  if (el.chartNote) el.chartNote.textContent = t('home.loading');
+  try {
+    const url = period === 'intraday'
+      ? API.intraday(code)
+      : API.kline(code, KLINE_PARAM[period], 90);
+    const res = await apiFetch(url);
+    if (!runtime.stock || runtime.stock.code !== code) return; // 已切到别的标的
+    if (res.status === 401) { handleAuthFailure(); return; }
+    if (!res.ok) {
+      drawChartEmpty(res.status === 501 || res.status === 503 ? t('chart.unavailable') : t('chart.failed'));
+      return;
+    }
+    const body = await res.json().catch(() => null);
+    const d = body && body.ok !== false ? body.data : null;
+    if (!d) { drawChartEmpty(t('chart.failed')); return; }
+    // 可用周期由 BFF meta 下发（负缓存命中的周期不在其中），据此置灰档位
+    const avail = body && body.meta && body.meta.available_periods;
+    if (Array.isArray(avail)) { runtime.chart.periods = avail; renderChartTabs(); }
+    if (el.chartNote) el.chartNote.textContent = '';
+    if (period === 'intraday') drawIntraday(d.points || [], d.prev_close);
+    else drawCandles(d.bars || []);
+    runtime.chart.status = 'done';
+  } catch (_) {
+    drawChartEmpty(t('chart.failed'));
+  }
+}
+
+/** 空态/失败：一条说明 + 空白画布，不画假坐标轴 */
+function drawChartEmpty(message) {
+  runtime.chart.status = 'error';
+  if (el.chartNote) el.chartNote.textContent = message || '';
+  const cv = el.stockChart;
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+}
+
+/**
+ * 主题令牌 → canvas 颜色。组件内不写死十六进制（方案 §4.5），
+ * 只读 app.css 里真实存在的令牌：--up/--down/--border/--muted/--text-2。
+ */
+function chartColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name, fb) => (cs.getPropertyValue(name) || '').trim() || fb;
+  return {
+    up: v('--up', '#ff6b6b'),
+    down: v('--down', '#2fbf8f'),
+    line: v('--border', 'rgba(255,255,255,.14)'),
+    muted: v('--muted', '#78838f'),
+    pin: v('--text-2', '#a8b3bf'),
+  };
+}
+
+function setupCanvas() {
+  const cv = el.stockChart;
+  if (!cv) return null;
+  const wrap = el.stockChartWrap;
+  const w = Math.max(240, Math.floor((wrap ? wrap.clientWidth : 320) - 16));
+  const h = 150;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = w * dpr; cv.height = h * dpr;
+  cv.style.width = `${w}px`; cv.style.height = `${h}px`;
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+
+/** 分时：价格折线 + 均价虚线 + 昨收基准线 */
+function drawIntraday(points, prevClose) {
+  const env = setupCanvas();
+  if (!env) return;
+  const { ctx, w, h } = env;
+  const c = chartColors();
+  const prices = points.map((p) => p.price).filter((v) => v !== null && v !== undefined);
+  if (!prices.length) { drawChartEmpty(t('chart.empty')); return; }
+  const base = prevClose !== null && prevClose !== undefined ? prevClose : prices[0];
+  const all = prices.concat(base !== null && base !== undefined ? [base] : [], points.map((p) => p.avg).filter(Boolean));
+  let lo = Math.min(...all); let hi = Math.max(...all);
+  if (hi === lo) { hi += 0.01; lo -= 0.01; }
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const L = 4, R = 44, T = 8, B = 18;
+  const x = (i) => L + (i / Math.max(points.length - 1, 1)) * (w - L - R);
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
+  // 网格 + 价格刻度
+  ctx.strokeStyle = c.line; ctx.fillStyle = c.muted; ctx.font = '10px ui-monospace,monospace';
+  ctx.lineWidth = 1;
+  for (let g = 0; g <= 2; g += 1) {
+    const gy = T + (g / 2) * (h - T - B);
+    ctx.beginPath(); ctx.moveTo(L, gy); ctx.lineTo(w - R, gy); ctx.stroke();
+    ctx.fillText(fmtNum(hi - (g / 2) * (hi - lo), 2), w - R + 2, gy + 3);
+  }
+  // 昨收基准线
+  if (base !== null && base !== undefined) {
+    ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = c.pin;
+    ctx.beginPath(); ctx.moveTo(L, y(base)); ctx.lineTo(w - R, y(base)); ctx.stroke(); ctx.restore();
+  }
+  // 价格线（红涨绿跌按区间整体着色：相对昨收定色）
+  const up = prices[prices.length - 1] >= base;
+  ctx.strokeStyle = up ? c.up : c.down; ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  let started = false;
+  points.forEach((p, i) => {
+    if (p.price === null || p.price === undefined) return;
+    if (!started) { ctx.moveTo(x(i), y(p.price)); started = true; }
+    else ctx.lineTo(x(i), y(p.price));
+  });
+  ctx.stroke();
+  // 均价虚线
+  if (points.some((p) => p.avg)) {
+    ctx.save(); ctx.setLineDash([2, 3]); ctx.strokeStyle = c.muted; ctx.lineWidth = 1;
+    ctx.beginPath();
+    let st = false;
+    points.forEach((p, i) => {
+      if (!p.avg) return;
+      if (!st) { ctx.moveTo(x(i), y(p.avg)); st = true; } else ctx.lineTo(x(i), y(p.avg));
+    });
+    ctx.stroke(); ctx.restore();
+  }
+}
+
+/** 日K/周K：蜡烛图，红涨绿跌（中国口径） */
+function drawCandles(bars) {
+  const env = setupCanvas();
+  if (!env) return;
+  const { ctx, w, h } = env;
+  const c = chartColors();
+  if (!bars.length) { drawChartEmpty(t('chart.empty')); return; }
+  let lo = Infinity; let hi = -Infinity;
+  bars.forEach((b) => { lo = Math.min(lo, b.l); hi = Math.max(hi, b.h); });
+  if (hi === lo) { hi += 0.01; lo -= 0.01; }
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const L = 4, R = 44, T = 8, B = 18;
+  const step = (w - L - R) / bars.length;
+  const bw = Math.max(1.5, Math.min(7, step * 0.6));
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
+  ctx.strokeStyle = c.line; ctx.fillStyle = c.muted; ctx.font = '10px ui-monospace,monospace';
+  for (let g = 0; g <= 2; g += 1) {
+    const gy = T + (g / 2) * (h - T - B);
+    ctx.beginPath(); ctx.moveTo(L, gy); ctx.lineTo(w - R, gy); ctx.stroke();
+    ctx.fillText(fmtNum(hi - (g / 2) * (hi - lo), 2), w - R + 2, gy + 3);
+  }
+  // 末根价格标注
+  const lastBar = bars[bars.length - 1];
+  ctx.fillStyle = lastBar.c >= lastBar.o ? c.up : c.down;
+  ctx.fillText(fmtNum(lastBar.c, 2), w - R + 2, y(lastBar.c) + 3);
+  bars.forEach((b, i) => {
+    const cx = L + (i + 0.5) * step;
+    const up = b.c >= b.o;
+    const col = up ? c.up : c.down;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
+    // 影线
+    ctx.beginPath(); ctx.moveTo(cx, y(b.h)); ctx.lineTo(cx, y(b.l)); ctx.stroke();
+    // 实体：阴线空心、阳线实心（A 股习惯里阴线常用实绿，这里统一实心，宽度足够分辨）
+    const yO = y(b.o); const yC = y(b.c);
+    const top = Math.min(yO, yC); const bh = Math.max(Math.abs(yC - yO), 1);
+    ctx.fillRect(cx - bw / 2, top, bw, bh);
+  });
+}
+
+/* ---------------- 数据 → 对话 ---------------- */
 
 function closeStock() {
   runtime.stock = null;
   if (el.stockSheet) el.stockSheet.classList.remove('open');
 }
-
-/* ---------------- 数据 → 对话 ---------------- */
 
 function askAthena(text) {
   closeStock();
@@ -3369,6 +3831,88 @@ function renderDocsTab(force) {
     loadMail();
   } else {
     renderMailList();
+  }
+}
+
+/* ============================================================
+ * 自选：远程标的检索 + 加自选（B4，工单 W-20261129-02）
+ *
+ * 输入 ≥2 字符 → /m/api/search（300ms 防抖）；主数据预热（warming）
+ * 时如实提示。无结果/接口缺失时静默回落本地过滤，不抢原有交互。
+ * ============================================================ */
+
+function scheduleWatchSearch() {
+  const ctl = runtime.searchCtl;
+  clearTimeout(ctl.timer);
+  ctl.timer = setTimeout(() => void runWatchSearch(), 300);
+}
+
+async function runWatchSearch() {
+  const q = (el.watchQ && el.watchQ.value || '').trim();
+  const box = el.watchResults;
+  if (!box) return;
+  if (q.length < 2 || q === runtime.searchCtl.last) {
+    if (q.length < 2) { box.classList.add('hidden'); box.innerHTML = ''; }
+    return;
+  }
+  runtime.searchCtl.last = q;
+  const seq = (runtime.searchCtl.seq += 1);
+  if (isOffline()) { box.classList.add('hidden'); return; }
+  try {
+    const res = await apiFetch(API.search(q));
+    if (seq !== runtime.searchCtl.seq) return; // 过期响应丢弃
+    if (!res.ok) { box.classList.add('hidden'); return; }
+    const body = await res.json().catch(() => null);
+    const d = body && body.ok !== false ? body.data : null;
+    const items = (d && Array.isArray(d.items)) ? d.items : [];
+    box.innerHTML = '';
+    if (!items.length) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    if (d && d.warming) {
+      const warm = node('div', 'wmeta');
+      warm.style.padding = '6px 4px';
+      warm.textContent = t('watch.warming');
+      box.appendChild(warm);
+    }
+    items.forEach((it) => {
+      const row = node('div', 'srow');
+      const left = node('div', '');
+      left.style.minWidth = '0';
+      left.appendChild(node('div', 'wname', it.name || it.code));
+      left.appendChild(node('div', 'wcode', it.code));
+      row.appendChild(left);
+      const add = node('button', 'btn-sm primary', t('watch.add'));
+      add.type = 'button';
+      add.addEventListener('click', () => void addWatchSymbol(it));
+      row.appendChild(add);
+      box.appendChild(row);
+    });
+  } catch (_) {
+    box.classList.add('hidden');
+  }
+}
+
+/** 检索结果 → 加自选。409 已存在按提示处理，成功后刷新全量。 */
+async function addWatchSymbol(item) {
+  if (!item || !item.code) return;
+  if (isOffline()) { notify(t('analysis.offline')); return; }
+  try {
+    const res = await apiFetch(API.watchAdd, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol: item.code, alias: item.name || '' }),
+    });
+    if (res.status === 409) { notify(t('watch.already')); return; }
+    if (res.status === 401) { handleAuthFailure(); return; }
+    if (!res.ok) { notify(t('watch.changeFailed')); return; }
+    notify(t('watch.added'));
+    if (el.watchResults) el.watchResults.classList.add('hidden');
+    if (el.watchQ) el.watchQ.value = '';
+    runtime.watchQuery = '';
+    runtime.searchCtl.last = '';
+    loadWatch(true);
+  } catch (_) {
+    notify(t('watch.changeFailed'));
   }
 }
 
@@ -3488,22 +4032,34 @@ async function saveIndices() {
   }
 }
 
-/** 设置首页只显示一个总量，避免用户为了看「占多少」还要点进去 */
+/** 设置首页只显示一个总量：本机可清理数据（历史 + 快照），口径与存储页一致 */
 function refreshMeSummary() {
   if (!el.meStorageVal) return;
-  const bytes = JSON.stringify(runtime.history || []).length + ((snapshotStat(instanceId()) || {}).bytes || 0);
-  el.meStorageVal.textContent = fmtBytes(bytes);
+  const stats = localStats();
+  el.meStorageVal.textContent = fmtBytes(stats.historyBytes + stats.snapshotBytes);
+}
+
+/** 总占用来自 navigator.storage.estimate()；拿不到就显示「暂无」，不编数字 */
+function renderUsage() {
+  if (!el.stUsageSub) return;
+  storageUsage().then(({ usage, quota }) => {
+    if (!el.stUsageSub) return;
+    el.stUsageSub.textContent = usage
+      ? (quota
+        ? t('me.storageUsageSub', { size: fmtBytes(usage), quota: fmtBytes(quota) })
+        : fmtBytes(usage))
+      : t('me.storageEmpty');
+  }).catch(() => { /* 估算失败不影响清理入口 */ });
 }
 
 function renderStorage() {
-  const history = runtime.history || [];
-  const hBytes = JSON.stringify(history).length;
+  const stats = localStats();
   if (el.stHistorySub) {
-    el.stHistorySub.textContent = history.length
-      ? t('me.storageHistorySub', { n: history.length, size: fmtBytes(hBytes) })
+    el.stHistorySub.textContent = stats.historyCount
+      ? t('me.storageHistorySub', { n: stats.historyCount, size: fmtBytes(stats.historyBytes) })
       : t('me.storageEmpty');
   }
-  if (el.stHistoryClear) el.stHistoryClear.disabled = !history.length;
+  if (el.stHistoryClear) el.stHistoryClear.disabled = !stats.historyCount;
 
   const snap = snapshotStat(instanceId());
   if (el.stSnapSub) {
@@ -3513,11 +4069,17 @@ function renderStorage() {
   }
   if (el.stSnapClear) el.stSnapClear.disabled = !snap;
 
+  if (el.stCleanLight) el.stCleanLight.disabled = !stats.snapshotBytes;
+  if (el.stCleanStandard) {
+    el.stCleanStandard.disabled = !stats.snapshotBytes && !stats.historyBytes;
+  }
+
   if (el.stPrefsSub) {
     const themeKey = { auto: 'me.themeAuto', light: 'me.themeLight', dark: 'me.themeDark' }[themeMode()];
     el.stPrefsSub.textContent = `${t(themeKey || 'me.themeAuto')} · ${runtime.locale === 'en-US' ? 'EN' : '中文'}`;
   }
   refreshMeSummary();
+  renderUsage();
 }
 
 function clearHistory() {
@@ -3531,6 +4093,27 @@ function clearHistory() {
   renderThread();
   renderStorage();
   notify(t('me.cleared'));
+}
+
+/**
+ * 三级清理：light 只清快照；standard 加快照+历史；deep 再清壳与语音缓存。
+ * 任何一级都不解除配对、不删私钥（见 core/storage.js 头注释）。
+ */
+async function runCleanup(level) {
+  if (level === 'deep' && !window.confirm(t('me.cleanConfirmDeep'))) return;
+  const result = await clearLevel(level);
+  if (level !== 'light') {
+    runtime.history = [];
+    runtime.pending = [];
+    renderThread();
+  }
+  renderStorage();
+  if (result.freed > 0) {
+    notify(t('me.freed', { size: fmtBytes(result.freed) }));
+  } else {
+    // 部分内核拿不到配额差值：缓存确实清了，但报不出字节数
+    notify(result.caches > 0 ? t('me.cleared') : t('me.cleanNothing'));
+  }
 }
 
 function renderDiag() {
@@ -3696,7 +4279,13 @@ function bindUI() {
       notify(t('me.themeChanged'));
     });
   }
-  onThemeChange(() => { syncThemeSeg(); renderBandsAll(); });
+  onThemeChange(() => {
+    syncThemeSeg(); renderBandsAll();
+    // 详情弹层开着且图已画过 → 重绘（canvas 颜色全部来自主题令牌）
+    if (el.stockSheet && el.stockSheet.classList.contains('open') && runtime.chart.status === 'done') {
+      loadChart();
+    }
+  });
   if (el.langSeg) {
     el.langSeg.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-lang]');
@@ -3783,6 +4372,15 @@ function bindUI() {
       notify(t('me.cleared'));
     });
   }
+  if (el.stCleanLight) {
+    el.stCleanLight.addEventListener('click', () => { void runCleanup('light'); });
+  }
+  if (el.stCleanStandard) {
+    el.stCleanStandard.addEventListener('click', () => { void runCleanup('standard'); });
+  }
+  if (el.stCleanDeep) {
+    el.stCleanDeep.addEventListener('click', () => { void runCleanup('deep'); });
+  }
   if (el.dgCopy) el.dgCopy.addEventListener('click', () => copyDiagnostics());
   const homeUnread = el.homeUnread;
   if (homeUnread) homeUnread.addEventListener('click', () => setDocsTab('mail'));
@@ -3798,6 +4396,26 @@ function bindUI() {
       askAthena(t('stock.askPrompt', { name: row.name || row.code || '', code: row.code || '' }));
     });
   }
+  // 发起研判（详情页三按钮）：mode 直接带标的，与分析页共用 submitAnalysis
+  ['analyze', 'discuss', 'research'].forEach((mode) => {
+    const btn = $(`stock-run-${mode}`);
+    if (btn) {
+      btn.addEventListener('click', () => {
+        if (!runtime.stock) return;
+        submitAnalysis(mode, runtime.stock.code);
+      });
+    }
+  });
+  if (el.stockWatch) el.stockWatch.addEventListener('click', () => void toggleStockWatch());
+  if (el.chartTabs) {
+    el.chartTabs.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-ct]');
+      if (btn && !btn.disabled) setChartPeriod(btn.dataset.ct);
+    });
+  }
+
+  // ---- 自选远程检索（本地过滤继续生效，远程结果叠加显示）----
+  if (el.watchQ) el.watchQ.addEventListener('input', () => scheduleWatchSearch());
 
   // ---- 对话 ----
   el.composer.addEventListener('submit', (e) => {
@@ -3891,9 +4509,18 @@ function bindUI() {
   window.addEventListener('pagehide', () => saveHistory(true));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') saveHistory(true);
-    // 回到前台重探一次：手机切网（Wi-Fi ↔ 4G）后基址可能变了
-    else if (runtime.binding && document.visibilityState === 'visible') refreshHome(false);
+    // 回到前台重探一次：手机切网（Wi-Fi ↔ 4G）后基址可能变了；
+    // 当前走中继时顺带探一次局域网直连，通了就静默切回（工单 §2.3）。
+    else if (runtime.binding && document.visibilityState === 'visible') {
+      upgradeToDirect().then((switched) => { if (!switched) refreshHome(false); });
+    }
   });
+
+  // 走中继期间每 60s 重探一次直连：用户从外面回到家（自动连上同一 Wi-Fi）后，
+  // 不必重启 App 就能切回局域网直连（工单验收 #3）。只在可见时探，省电。
+  setInterval(() => {
+    if (document.visibilityState === 'visible') void upgradeToDirect();
+  }, 60000);
 
   // http 下浏览器不注册 SW，用户会以为「添加到主屏幕」坏了。说清楚原因，别让人猜。
   if (!window.isSecureContext && el.insecure) el.insecure.classList.remove('hidden');

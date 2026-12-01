@@ -1837,6 +1837,124 @@ body {
 .stock-actions { display: flex; gap: 8px; margin-top: 14px; }
 .stock-actions .btn-sm { height: 40px; }
 
+/* ---------- 个股详情：图表（B3）与任务历史（B2） ---------- */
+.chart-tabs {
+  display: flex;
+  gap: 6px;
+  margin-top: 14px;
+}
+.chart-tabs button {
+  flex: 1;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+}
+.chart-tabs button.on {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.chart-tabs button:disabled {
+  opacity: .4;
+}
+.stock-chart-wrap {
+  position: relative;
+  margin-top: 10px;
+}
+.stock-chart {
+  display: block;
+  width: 100%;
+}
+.chart-note {
+  padding: 6px 4px 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.chart-note:empty { display: none; }
+
+.job-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.job-row:last-child { border-bottom: 0; }
+.job-row .jr-type {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-row .jr-state {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.job-row.jr-live .jr-state { color: var(--brand); }
+
+/* ---------- 个股详情：资金流 / 一致预期（B6） ---------- */
+.deep-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.deep-row:last-child { border-bottom: 0; }
+.deep-row .dr-k {
+  flex: 0 0 auto;
+  min-width: 56px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.deep-row .dr-k2 {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deep-row .dr-v {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* ---------- 自选远程检索结果（B4） ---------- */
+.srow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.srow:last-child { border-bottom: 0; }
+.srow > div:first-child { flex: 1 1 auto; min-width: 0; }
+.srow .wname,
+.srow .wcode {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.srow .btn-sm { flex: 0 0 auto; height: 30px; padding: 0 12px; }
+
 /* ---------- 分析页（研判任务） ---------- */
 /* 不复用 .chat-head：那个是 space-between 的小字标题，会把「分析」推到最右 */
 .an-head {

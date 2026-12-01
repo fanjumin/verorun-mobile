@@ -11,7 +11,7 @@
   "scripts": {
     "sync": "node scripts/sync.mjs",
     "preview": "node scripts/preview.mjs",
-    "check": "node --check src/app.js && node --check src/theme.js && node --check src/conn.js && node --check src/overview.js && node --check src/sw.js && node --check scripts/sync.mjs && node --check scripts/preview.mjs && node --check scripts/check-i18n.mjs",
+    "check": "node --check src/app.js && node --check src/theme.js && node --check src/conn.js && node --check src/overview.js && node --check src/core/storage.js && node --check src/sw.js && node --check scripts/sync.mjs && node --check scripts/preview.mjs && node --check scripts/check-i18n.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "test": "npm run check && npm run check:i18n"
   }
