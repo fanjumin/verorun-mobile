@@ -37,7 +37,7 @@ import { clearLevel, localStats, usage as storageUsage } from './core/storage.js
 import { renderMarkdown, escapeHtml } from './ui/markdown.js';
 import { renderSheetGrid } from './ui/sheet.js';
 
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '1.0.0';
 
 /**
  * 垂直业务插件前缀。核心只认 /m/api/x/<插件名>/* 这条通用规则，
