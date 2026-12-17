@@ -17,3 +17,12 @@ android/.cache/
 brands/*
 !brands/README.md
 !brands/_example/
+
+# === 文档落盘纪律（2026-12-17）：过程文档一律写到仓库外 ===
+/docs/
+/plans/
+/reports/
+/specs/
+/workorders/
+/artifacts/
+/工单_*.md
