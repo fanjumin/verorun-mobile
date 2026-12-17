@@ -14,7 +14,7 @@ VeroRun 移动端（PWA）前端仓。手机浏览器打开 `https://<核心仓�
 
 | 项 | 值 |
 |---|---|
-| PWA `package.json` 版本 | `0.4.0` |
+| PWA `package.json` 版本 | `1.0.0` |
 | 界面 `APP_VERSION` 显示 | `1.0.0`（与桌面 1.0.0 基线对齐，见 §十六 已知口径差异） |
 | Android `tarka` 品牌包 | `version_name 1.0.0`、`version_code 4`，应用名「塔卡智能」，包名 `cn.tarka.agent` |
 | 内核基线 | `VeroRun` `0.71.1` |
@@ -266,11 +266,11 @@ python tools/prepare_asr_assets.py                  # 没有则下载
 
 | 位置 | 值 | 说明 |
 |---|---|---|
-| `package.json` `version` | `0.4.0` | 包版本，随代码仓 |
+| `package.json` `version` | `1.0.0` | 包版本，随代码仓；2026-12-17 起与 `APP_VERSION`、桌面 1.0.0 基线一致 |
 | `src/app.js` `APP_VERSION` | `1.0.0` | 界面「关于与诊断」显示的版本，2026-12-16 起与桌面 1.0.0 基线对齐 |
 | `brands/tarka/brand.json` | `version_name 1.0.0` / `version_code 4` | Android 安装包版本，与 PWA 独立；应用名已统一为「塔卡智能」 |
 
-> 已知口径差异：`package.json`（0.4.0）与界面显示（1.0.0）不一致，属 12-16 对齐提交后遗留；是否把 `package.json` 一并抬到 `1.0.0` 待用户确认。技术白皮书 §14.2 已登记。
+> 说明：`package.json` 已抬到 `1.0.0`，与界面 `APP_VERSION`、桌面 1.0.0 基线一致；Android 品牌包仍是独立版本线，其 `1.0.0 / vc4` 与 PWA 分开演进。
 
 ## 十八、文档
 

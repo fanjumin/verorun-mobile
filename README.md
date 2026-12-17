@@ -14,7 +14,7 @@ This repo holds **UI only**: chat, agents, knowledge base and login all come fro
 
 | Item | Value |
 |---|---|
-| PWA `package.json` version | `0.4.0` |
+| PWA `package.json` version | `1.0.0` |
 | UI `APP_VERSION` display | `1.0.0` (aligned with the desktop 1.0.0 baseline) |
 | Android brand `tarka` | `version_name 1.0.0`, `version_code 4`, app name 「塔卡智能」, package `cn.tarka.agent` |
 | Kernel baseline | `VeroRun` `0.71.1` |
