@@ -1,300 +1,249 @@
 # verorun-mobile
 
-VeroRun 移动端（PWA）前端仓。手机浏览器打开 `https://<核心仓域名>/m/` 即用，可「添加到主屏幕」，
-不经过应用商店、不需要二次审核、不发版即可更新。
+English | [简体中文](README_CN.md)
 
-它只负责**界面**；对话、Agent、知识库、登录全部由核心仓（`VeroRun`）提供。
-两者通过以下约定耦合：
+The mobile front end (PWA) for VeroRun. Open `https://<core-domain>/m/` in a mobile browser and use it — “Add to Home Screen” works, no app store, no app review, and updates ship without a release. An optional **Android WebView shell** (`android/`) wraps the same PWA for offline speech and LAN direct connections.
 
-| 约定 | 方向 | 说明 |
-| --- | --- | --- |
-| `GET /m/brand` | 本仓 ← 核心仓 | 品牌名 / 描述 / 图标 / 主题色 |
-| `GET /m/instance` | 本仓 ← 核心仓 | 连通性探针 + 主 Agent 显示名 `agent_name`（缺失时界面回退中性「助手」，不写死任何 Agent 名） |
-| `POST /admin/agent-matrix/chat/stream` | 本仓 → 核心仓 | SSE 流式对话（带 `sso_token` cookie） |
+This repo holds **UI only**: chat, agents, knowledge base and login all come from the kernel repo (`VeroRun`). The two are coupled by three contracts:
 
----
+| Contract | Direction | Purpose |
+|---|---|---|
+| `GET /m/brand` | this repo ← kernel | brand name / description / icons / theme color |
+| `GET /m/instance` | this repo ← kernel | connectivity probe + main agent display name (`agent_name`; falls back to a neutral "assistant" when absent) |
+| `POST /admin/agent-matrix/chat/stream` | this repo → kernel | SSE streaming chat (with `sso_token` cookie) |
 
-## 一、为什么单独一个仓
-
-核心仓是 Python 服务，桌面仓是 Electron 壳，移动端是纯静态资源。
-三者发版节奏完全不同：移动端改一个像素不该牵动 Python 依赖。分仓后：
-
-- 本仓只管 `src/` 与构建，`npm run sync` 把产物拷进核心仓 `admin/static/mobile/`；
-- 核心仓的 `admin/routes/mobile.py` 只认那一个目录，**不反向依赖本仓**；
-- 核心仓的 `.gitignore` 忽略 `admin/static/mobile/`，产物不污染它的提交历史。
+| Item | Value |
+|---|---|
+| PWA `package.json` version | `0.4.0` |
+| UI `APP_VERSION` display | `1.0.0` (aligned with the desktop 1.0.0 baseline) |
+| Android brand `tarka` | `version_name 1.0.0`, `version_code 4`, app name 「塔卡智能」, package `cn.tarka.agent` |
+| Kernel baseline | `VeroRun` `0.71.1` |
+| Docs hub | [docs/](docs/) · desktop docs: `verorun-workplace/docs/README.md` |
 
 ---
 
-## 二、目录
+## 1. Why a separate repository
+
+The kernel is Python, the desktop is an Electron shell, and mobile is pure static assets. Their release cadences are totally different — changing one pixel on mobile should not drag Python dependencies along. With separate repos:
+
+- this repo owns `src/` and the build; `npm run sync` copies the output into the kernel's `admin/static/mobile/`;
+- the kernel's `admin/routes/mobile.py` only reads that one directory and **does not depend on this repo**;
+- the kernel's `.gitignore` ignores `admin/static/mobile/`, so build output never pollutes its history.
+
+## 2. Layout
 
 ```
 src/
-  index.html          结构。所有可见文案留空，由 JS 注入
-  app.css             样式。明暗两套令牌，只消费 CSS 变量，不写死品牌色
-  app.js              逻辑。品牌拉取 / i18n / SSE 流式 / 本地会话
-  theme.js            明暗主题：跟随系统 / 浅色 / 深色，首帧不闪
-  conn.js             连接五态（connecting/direct/relay/degraded/offline）
-  overview.js         首屏聚合 /m/api/overview：TTL 缓存 + 离线快照
-  sw.js               Service Worker。只缓存 /m/ 下的静态壳，接口不缓存
+  index.html          structure; all visible copy is empty and injected by JS
+  app.css             styles; two token sets (light/dark), only consumes CSS variables
+  app.js              logic: brand fetch / i18n / SSE streaming / local sessions
+  theme.js            light/dark/system theme, first frame never flashes
+  conn.js             five connection states (connecting/direct/relay/degraded/offline)
+  overview.js         home aggregation /m/api/overview with TTL cache + offline snapshot
+  sw.js               Service Worker; caches only the static shell under /m/, never APIs
+  core/storage.js     local persistence helpers
   i18n/
-    zh-CN.json        中文文案
-    en-US.json        英文文案（键必须与 zh-CN 一一对应）
+    zh-CN.json        Chinese copy
+    en-US.json        English copy (keys must match zh-CN one-to-one)
 scripts/
-  sync.mjs            同步到核心仓 admin/static/mobile/
-  preview.mjs         本地预览（零依赖，带假 SSE 回放）
-  check-i18n.mjs      i18n 门禁：键对称 / 占位符 / 术语 / 引用完整
+  sync.mjs            copy into kernel admin/static/mobile/
+  preview.mjs         local preview (zero dependencies, fake SSE replay)
+  check-i18n.mjs      i18n gate: key parity / placeholders / terminology / references
+android/              WebView shell (build.py, no Gradle) + brands/<id>/brand.json
+brands/tarka/         Tarka brand package (app name, package, version, theme, icons, splash)
+docs/                 planning / work-order docs
 ```
 
-没有 `node_modules`，没有构建步骤——`src/` 就是产物。少一层工具链，少一类「本地能跑线上白屏」。
+There is no `node_modules` and no build step — `src/` **is** the artifact. One less toolchain, one less “works locally, white screen online”.
 
----
-
-## 三、命令
+## 3. Commands
 
 ```bash
-node scripts/preview.mjs          # http://127.0.0.1:8788/m/  看界面，无需核心仓
-node scripts/sync.mjs             # 同步进 ../VeroRun/admin/static/mobile/
+node scripts/preview.mjs          # http://127.0.0.1:8788/m/  (no kernel needed)
+node scripts/sync.mjs             # sync into ../VeroRun/admin/static/mobile/
 node scripts/sync.mjs --target D:/Sites/VeroRun
-npm run check                     # 语法检查
-npm run check:i18n                # i18n 门禁（提交前必过）
+npm run check                     # syntax check
+npm run check:i18n                # i18n gate (must pass before commit)
 npm test                          # check + check:i18n
+python android/build.py --brand brands/tarka   # build the Android brand APK
 ```
 
-预览参数：`--port 9000`、`--profile <brand>`、`--no-bff`（模拟桌面端版本较旧，
-`/m/api/overview` 回 404）、`--require-bind`（登录探针 401，用来验配对页）。
-`VERORUN_CORE=<核心仓路径>` 指定要读哪一份品牌配置。
+Preview flags: `--port 9000`, `--profile <brand>`, `--no-bff` (simulate an older desktop: `/m/api/overview` returns 404), `--require-bind` (login probe returns 401, to verify the pairing page). `VERORUN_CORE=<kernel path>` picks which brand config to read.
 
-预览服务器会用核心仓里**真实的** `static/brand/<profile>/brand.json` 与 `i18n/*.yml`，
-所以换品牌后能立刻看到效果；对话部分是假的 SSE 回放，只为验收流式渲染与排版。
+The preview server reads the **real** `static/brand/<profile>/brand.json` and `i18n/*.yml` from the kernel repo, so brand changes are visible immediately; chat is a fake SSE replay used only to verify streaming and layout.
 
----
+## 4. Zero hard-coding: three hard rules
 
-## 四、零硬编码：三条硬规矩
+### 4.1 Brand is never hard-coded
 
-### 1. 品牌不写死
-
-页面里没有一处实例品牌名。名称、描述、图标、主题色全部来自 `GET /m/brand`：
+No instance brand name appears in any page. Name, description, icons and theme color all come from `GET /m/brand`:
 
 ```
 system_config.brand_profile = <profile>
         ↓
-static/brand/<profile>/brand.json   ← 图标文件名、主题色、i18n key
+static/brand/<profile>/brand.json   ← icon filenames, theme color, i18n keys
         ↓
-i18n/zh-CN.yml: brand.<profile>.name = <品牌名>
+i18n/zh-CN.yml: brand.<profile>.name = <brand name>
         ↓
 GET /m/brand  →  { name, description, theme_color, icons }
         ↓
-app.js 注入 document.title / meta / CSS 变量
+app.js injects document.title / meta / CSS variables
 ```
 
-换品牌 = 在核心仓新建 `static/brand/<id>/` + 补 3 个 i18n key + 改一行 `system_config`。
-**本仓一行代码都不用动。** 详见核心仓 `static/brand/README.md`。
+Switching brand = create `static/brand/<id>/` in the kernel + add 3 i18n keys + change one `system_config` row. **No code change in this repo.** See `VeroRun/static/brand/README.md`.
 
-`index.html` 的 `<title>`、`<meta name="theme-color">`、图标 `<link>` 都是空的——写死任何一个，
-「一个仓服务多个品牌」就失效了。
+The `<title>`, `<meta name="theme-color">` and icon `<link>` in `index.html` are empty on purpose — hard-coding any one of them breaks “one repo serves many brands”.
 
-### 2. 文案走 i18n
+### 4.2 Copy goes through i18n
 
-`src/i18n/*.json` 里没有一句文案出现在 `.js` 里。取词失败时依次退到英文、再退到 key 本身：
-宁可界面上露出 `empty.title`，也不要空白——空白会让问题变成「页面是不是挂了」。
+No copy appears in `.js`; `src/i18n/*.json` is the only source. Missing keys fall back to English, then to the key itself — better to show `empty.title` than a blank that looks like “the page is broken”.
 
-- 支持中/英两种，键必须一一对应（`npm run check:i18n` 会挡）；
-- 语言在「我的 → 语言」里切，立即生效并记住；`?lang=en` 只用于预览，不改用户设置；
-- **不要把一句话拆成多个键再拼**：中文不用空格，英文要空格，拼起来就是 `直连·8 ms` 这种
-  两头不讨好的结果。词组级差异用 `\s` 标记（见 `en-US.json` 里的 `home.unreadBoth`）；
-- 中英数量词不同形（`1 new artifact` / `2 new artifacts`），单数单独一支文案，
-  不要在 JS 里拼 `s`。
+- Chinese/English keys must match one-to-one (`npm run check:i18n` enforces it);
+- language is switched in “Me → Language”, takes effect immediately and is remembered; `?lang=en` is preview-only;
+- **never concatenate sentences from multiple keys**: Chinese needs no spaces, English does. Use the `\s` marker for phrase-level differences (see `home.unreadBoth` in `en-US.json`);
+- English plurals get their own key (`1 new artifact` / `2 new artifacts`), never append `s` in JS.
 
-### 3. manifest 由服务端生成
+### 4.3 Manifest is generated by the server
 
-`/m/manifest.webmanifest` 是动态路由，不是静态文件。静态 manifest 会把 `name` 与
-`theme_color` 钉在磁盘上，正好是要消灭的硬编码。
+`/m/manifest.webmanifest` is a dynamic route, not a static file — a static manifest would pin `name` and `theme_color` to disk, exactly the hard-coding we want to eliminate.
 
----
+## 5. SSE protocol (read before changing)
 
-## 五、SSE 协议（改动前必读）
-
-`POST /admin/agent-matrix/chat/stream` 的帧有三种，**正文那一种是 JSON 字符串，不是对象**：
+`POST /admin/agent-matrix/chat/stream` sends three frame shapes; **the body frame is a JSON string, not an object**:
 
 ```
-data: {"type":"run_start","run_id":"abc123"}   ← 首个事件；取消要靠它
-data: {"role":"assistant"}                     ← 标记帧，忽略
-data: "文本片段"                                ← 注意：JSON 字符串
+data: {"type":"run_start","run_id":"abc123"}   ← first event; cancellation relies on it
+data: {"role":"assistant"}                     ← marker frame, ignore
+data: "text chunk"                             ← note: JSON string
 data: {"type":"cancelled"}
 data: [DONE]
 ```
 
-`handleFrame()` 里必须先 `typeof parsed === 'string'`，否则正文会被当成对象丢掉，
-表现是「一直在转圈、一个字都不出」。
+`handleFrame()` must check `typeof parsed === 'string'` first, otherwise body chunks are dropped as objects and the UI spins forever with no text.
 
-停止按钮做两件事：先 `POST /agent/cancel {run_id}`（让后端真的停、不烧 token），
-再 `abort()` 断流。只断流不通知后端，服务端会继续把这一轮跑完。
+The stop button does two things: `POST /agent/cancel {run_id}` first (so the backend actually stops and burns no more tokens), then `abort()`. Aborting the stream alone leaves the server finishing the run.
 
----
+## 6. Where sessions live
 
-## 六、会话存在哪
+On **this phone** (`localStorage`). `/chat/stream` is stateless; the client sends `history` with each request, so:
 
-存在**这台手机上**（`localStorage`）。后端 `/chat/stream` 是无状态接口，上下文由前端把
-`history` 一起带上去，所以：
+- changing phones means a new session — nothing leaks across;
+- clearing browser data loses context, which is intuitive;
+- an empty assistant reply is not persisted, keeping empty assistant turns out of context.
 
-- 换手机 = 换会话，不会串台；
-- 清空浏览器数据 = 丢上下文，符合直觉；
-- 一轮回答为空时不入库，避免上下文里出现空 assistant 消息。
+## 7. PWA notes
 
----
+1. **The page URL must be `/m/` (trailing slash)**. Service Worker scope `/m/` does not cover `/m` itself; staying on `/m` means “SW installed but offline is still blank” with no error. The kernel 302s to fix this.
+2. **Bump `CACHE` in `src/sw.js` after changing static assets**, otherwise installed PWAs keep reading old cache.
+3. **No SW on LAN http**: non-secure contexts do not register Service Worker; the page works but loses offline and add-to-home-screen, with a top notice explaining why. For the full experience use the kernel's `tools/lan_gateway.py` (self-signed CA + reverse proxy); install the CA once on the phone — see kernel `docs/mobile-lan-https.md`.
+4. `/admin/**` is never cached.
+5. Brand icons live under `/static/brand/` (outside the SW scope), so `sw.js` preheats them at install from `/m/brand` and passes that prefix through in fetch. Miss either half and the header icon breaks offline.
 
-## 七、PWA 注意事项
+## 8. Login
 
-1. **页面地址必须是 `/m/`（带尾斜杠）**。Service Worker 的 scope `/m/` 不覆盖 `/m` 本身，
-   页面停在 `/m` 会「SW 装上了、离线还是白屏」且不报错。核心仓已做 302。
-2. **改完静态资源要抬 `src/sw.js` 的 `CACHE` 版本号**，否则已装机的 PWA 仍读旧缓存。
-   （开发时踩过一次：改了 CSS 页面没变，排查半天，就是 SW 缓存。）
-3. **局域网 http 下没有 SW**：非安全上下文不注册 Service Worker，页面照常可用，
-   只是不能离线、不能「添加到主屏幕」——页面顶部会自动出一条提示条说明原因。
-   要完整体验就用核心仓的 `tools/lan_gateway.py` 起 HTTPS（自签 CA + 反向代理），
-   手机装一次 CA 即可，详见核心仓 `docs/mobile-lan-https.md`。
-4. `/admin/**` 不进缓存——接口与登录页被缓存层搅一次就很难查。
-5. 品牌图标在 `/static/brand/` 下，**不在 SW 作用域内**，所以 `sw.js` 在 install 阶段
-   按 `/m/brand` 的返回值预热进缓存，并在 fetch 里放行该前缀。少任何一半，离线时顶栏就是破图。
+When not logged in, fail loudly: show the login gate and redirect to `/admin/login?redirect=%2Fm%2F`; on success return to `/m/`. The credential is the kernel's `sso_token` cookie (HttpOnly, 7 days).
 
----
+## 9. Relationship with WeChat channels
 
-## 八、登录
+Complementary, not a replacement: WeChat ClawBot is the zero-install entry but platform-limited (10 proactive pushes per user per 24h, brand copy uncontrollable); this PWA has its own brand, no quota, an offline shell and push later. Both share the same kernel and the same agent.
 
-未登录时不静默失败，直接给登录门，跳 `/admin/login?redirect=%2Fm%2F`。
-登录成功回到 `/m/`。凭据是核心仓的 `sso_token` cookie（HttpOnly，7 天）。
+## 10. Attachments: upload is delivery
 
----
-
-## 九、和微信通道的关系
-
-互补，不是替代：
-
-- 微信 ClawBot：手机上「不用装东西」的入口，受平台限制（10 条主动推送/人/24h、品牌文案不可控）；
-- 本 PWA：自有品牌、无配额、可离线壳、可推送（后续接 Web Push）。
-
-两者共用同一个核心仓、同一套 Agent，不重复建设。
-
----
-
-## 十、附件：上传即投递
-
-手机端**不解析文件内容**。文件上传后落在桌面工作区 `outputs/inbox/`，随消息只带一个 `rel_path`，
-由桌面端 Agent 用本地工具链处理（它能开 Office、能跑脚本、能读整个工作区）。
+The phone does **not** parse files. Uploaded files land in the desktop workspace `outputs/inbox/`; the message only carries a `rel_path`, and the desktop agent processes it with local tools.
 
 ```
-选文件 → POST /admin/agent-matrix/files/upload → { rel_path, kind }
-      → chat/stream 带 attachments:[{rel_path,name}]
-      → 气泡里显示文件条，点开走 GET /files/raw 预览
+pick file → POST /admin/agent-matrix/files/upload → { rel_path, kind }
+         → chat/stream with attachments:[{rel_path,name}]
+         → bubble shows a file chip; preview via GET /files/raw
 ```
 
-预览按类型分发：`md`/纯文本本地渲染、`html` 走 sandbox iframe（**不带 allow-same-origin**）、
-`pdf` 内嵌（服务端支持 Range，iOS 才能翻页）、图片直显、其余给下载。
+Preview by type: `md`/plain text rendered locally, `html` in a sandboxed iframe (**without allow-same-origin**), `pdf` embedded (server supports Range so iOS can page), images inline, others download.
 
-> 坑：`fileInput.value = ''` 会**就地清空** `FileList`。先取引用再清空，拿到的是空数组。
-> 必须先 `Array.from()` 复制再清空。
+> Pitfall: `fileInput.value = ''` clears the `FileList` in place. Copy with `Array.from()` first, then clear.
 
-## 十一、语音输入：本地小模型
+## 11. Voice input: local small model
 
-`vosk-browser` + 43MB 中文小模型，在浏览器里本地推理，**不联网、不调大模型**，只当输入法用。
-引擎与模型由服务端 `/m/asr/info` 告知；`ready=false` 时麦克风按钮不显示。
+`vosk-browser` + a 43MB Chinese model running locally in the browser — no network, no LLM, input method only. The kernel's `/m/asr/info` tells whether the engine and model are ready (`ready=false` hides the mic button).
 
-准备资源（核心仓执行，两个大文件不入库）：
+Prepare assets (in the kernel repo; the two large files are not committed):
 
 ```bash
-python tools/prepare_asr_assets.py --from-desktop   # 从桌面仓 dist 拷贝，省流量
-python tools/prepare_asr_assets.py                  # 没有则下载
+python tools/prepare_asr_assets.py --from-desktop   # copy from desktop dist, saves bandwidth
+python tools/prepare_asr_assets.py                  # download otherwise
 ```
 
-> 坑：`vosk-browser@0.0.8` 的 `KaldiRecognizer` **没有 `finalResult()`**。
-> 正确用法是 `acceptWaveform(buffer)` → `retrieveFinalResult()` → 监听 `result` 事件。
-> 桌面仓 `useSpeech.ts` 用的就是 `finalResult()`，所以那边本地识别一直是坏的（静默回落到服务器 ASR）。
+> Pitfall: `vosk-browser@0.0.8`'s `KaldiRecognizer` has no `finalResult()`; use `acceptWaveform(buffer)` → `retrieveFinalResult()` → listen for the `result` event.
 
-## 十二、产物浏览
+## 12. Artifacts
 
-桌面端 Agent 生成的文件（研报 md / 表格 xlsx / 幻灯 pptx）登记在 `/api/deliverables`。
-手机端从菜单「产物」进入列表，点开即预览：
+Files generated by the desktop agent (research md / xlsx / pptx) are registered at `/api/deliverables`. Enter from Menu → “Artifacts”, tap to preview: `md` via `/text` rendered locally; `xlsx`/`pptx` converted to PDF by `/preview/<fmt>` (`200` embed, `202` converting, `503` download instead).
 
-- `md` → `/text` 取正文，本地渲染
-- `xlsx` / `pptx` → `/preview/<fmt>` 后端转 PDF：`200` 内嵌、`202` 转换中、`503` 改下载
+After each turn the list is fetched and diffed; new artifacts add a “N artifacts generated this turn” chip under the reply — never by parsing links out of model output.
 
-每轮对话结束后会拉一次列表做差集，有新产物就在回答下面挂「本轮生成 N 个产物」——
-不去解析模型输出里的链接（格式太杂，解析必然漏）。
+> Pitfall: probe with `HEAD` before embedding `/preview`; otherwise a 202/503 JSON body shows up in the iframe.
 
-> 坑：预览前必须先用 `HEAD` 探状态。直接把 `/preview` 塞进 iframe，遇到 202/503
-> 用户看到的就是一段 JSON。
+The body renderer is hand-written (no third-party libs): headings, lists, quotes, rules, code blocks and **GFM pipe tables**. Tables require “header column count == separator column count”, otherwise `---` rules get misread as single-column tables.
 
-正文渲染器是手写的（不引第三方库，见第一节），覆盖标题 / 列表 / 引用 / 分割线 /
-代码块 / **GFM 管道表**。表格是后补的：研报类 md 几乎都带表，之前原样吐出
-`| 指标 | 今日 |` 这种文本，等于没预览。判定条件是「表头列数 == 对齐行列数」，
-否则 `---` 分割线会被当成单列表格。
+## 13. Five connection states and offline
 
-## 十三、连接五态与离线
+“Cannot reach the desktop” and “no network” are different problems; merging them into one `offline` sends users to the wrong action. The state machine (`src/conn.js`) has five states: `connecting` → `direct` / `relay` / `degraded` / `offline`.
 
-连不上和没网是两件事，混成一个 `offline` 会把用户引到错误的操作上，所以状态机有五个态
-（`src/conn.js`）：`connecting` → `direct` / `relay` / `degraded` / `offline`。
+- the single source is `runtime.conn`; UI, send button and diagnostics all subscribe to it;
+- **same-origin deployment** (PWA hosted by the desktop itself) still probes `/m/instance` — an empty candidate list must not mean unreachable;
+- `degraded` (reachable but slow) **allows sending**; only `offline` blocks it;
+- when disconnected, home reads the snapshot saved by `overview.js` and labels it “offline snapshot · N min ago”; resumes on recovery;
+- the Service Worker **never caches** `/m/instance`, `/m/api/`, `/m/mail/` — cache-first would make the probe hit a stale 200 and show “connected to desktop” while offline.
 
-- 状态的唯一出口是 `runtime.conn`，界面、发送键、诊断卡全部订阅它，不各自维护 boolean；
-- **同源部署**（PWA 由桌面端自己托管，绑定里没有单独地址）也会探 `/m/instance`，
-  不能因为候选为空就判定不可达——那样会一边显示数据一边说连不上；
-- `degraded`（可达但慢）**允许发送**，只有 `offline` 才禁；
-- 断连时首屏读 `overview.js` 落的快照，并标「离线快照 · N 分钟前」，恢复后自动续上；
-- Service Worker **不缓存** `/m/instance`、`/m/api/`、`/m/mail/`：缓存优先会让断网时探针
-  命中旧 200，界面继续显示「已连桌面端」——这比报错更糟。
+## 14. Light/dark theme
 
-## 十四、明暗主题
+`src/theme.js` has three modes (system / light / dark), stored locally; an inline script in `<head>` sets `data-theme` before first paint.
 
-`src/theme.js` 三档：跟随系统 / 浅色 / 深色，选择存本地，`<head>` 里的内联脚本在首帧前
-写 `data-theme`，避免刷新时先白后黑。
+`app.css` has two token sets at the top; the dark values are written twice (a media query for the no-JS first frame and `[data-theme="dark"]` for manual switching) — change one, sync the other.
 
-`app.css` 顶部两套令牌，深色值写两遍（media query 一版给无 JS 首帧，`[data-theme="dark"]`
-一版给手动态），改一处要同步另一处。
+> Pitfall: a brand's PWA `background_color` is the splash color and is often dark (e.g. `#060D1A`); never assign it to `--bg` directly or the light theme becomes dark-on-dark. It is mixed at 7% into white (`--bg-light`).
 
-> 坑：品牌配置里的 `background_color` 是 PWA 启动图底色，很多品牌给的是深色（例如
-> `#060D1A`）。不能直接把它赋给 `--bg`——浅色主题会变成深底 + 深字，整页读不了。
-> 现在只取 7% 混进白底（`--bg-light`），保留色相又不丢对比度。
+## 15. Android shell and naming rules
 
-## 十五、Android 壳与命名规范
+`android/` is a WebView shell (`build.py` single script, no Gradle): brand `home_url` is injected into `MainActivity.java`; camera/mic permissions, scanning and ASR asset interception (`/m/asr/*` from the shell assets) are done in the shell. Pages still come from the desktop/server `/m/`.
 
-`android/` 是 WebView 壳（`build.py` 单脚本构建，无 gradle）：品牌首屏 `home_url`
-替换进 `MainActivity.java`，摄像头/麦克风权限、扫码、ASR 资源拦截（`/m/asr/*` 走
-壳内 assets）都在壳层完成。页面本身仍由桌面端/服务器的 `/m/` 下发，壳只管加载。
+**Naming rule (user decision 2026-11-25)**: brand names may appear only in genuinely brand-specific artifacts; neutral, cross-brand things must use neutral, self-explanatory names.
 
-**命名铁律（2026-11-25 用户裁决）**：文件/目录/标识符里出现品牌名，**只允许出现在
-真正品牌专属的产物上**；中性、跨品牌复用的东西必须用中性的、开发者一看就懂的名称。
-
-| 东西 | 能否带品牌名 | 示例 |
-| --- | --- | --- |
-| 品牌目录 `brands/<id>` | ✅（内容就是该品牌的） | `brands/tarka/` |
-| 品牌变体目录 | ✅ 品牌名 + 中性用途后缀 | `brands/tarka.lan-test/`（LAN 直连测试通道） |
-| 包名 / keystore | ✅（按包名即按品牌） | `cn.tarka.agent`、`android/keys/<package>.keystore` |
-| 品牌 APK 产物 | ✅ | `android/dist/tarka-1.0.0-lan-test.apk` |
-| 跨品牌代码/脚本/资源 | ❌ 必须中性 | `build.py`、`MainActivity.java`、`src/`、`android/keys/` |
-
-品牌变体目录命名格式：`brands/<品牌id>.<用途>`（用途用中性的英文短词：
-`lan-test` / `beta` / `store`…）。禁止出现「品牌名 + 模糊词」的组合
-（如 `-local`、`-new`、`-final`）——半年后没人知道它是干嘛的。
-
-## 十六、研判任务（分析页）与设置子页
-
-分析页**不占底部 Tab**（保持 5 格）：从首页研判卡右上角「全部研判」进入，底栏仍高亮首页——
-一排全灰会被读成导航坏了。
-
-- 发起走 `POST /m/api/analysis/jobs {symbol, mode}`，`mode = analyze|discuss|research`；
-  从 mode 到队列 scope 的映射在后端 `mobile_service.submit_analysis_job`，壳层不复制一份。
-- 幂等由后端负责：同日同标的同 mode 已有成功任务就直接复用，前端不做判重、不做防抖。
-- 失败原因**原样显示**（例如 `Missing credentials: no LLM provider`）。LLM 缺 key 与
-  「无数据源」是两类问题，只写「失败」等于让用户去桌面端猜。
-- BFF 缺失（404/501）显示「这台桌面端还没提供分析接口」，不伪装成「没有任务」。
-- 自选页的搜索与「全部/看多/中性/看空」直接绑七档（±10 / ±30 / ±60），不另算一套多空判定；
-  计数按搜索后的集合算，否则输入 688 时还显示「看多 4」会让人以为筛选坏了。
-
-设置中心只补了本机真能做的两页：
-
-| 页 | 内容 | 边界 |
+| Thing | Brand name allowed | Example |
 |---|---|---|
-| 存储与缓存 | 会话历史、离线快照、本地偏好 | 只清可重建数据；配对凭据与私钥只在主动解绑时删除 |
-| 关于与诊断 | 版本、实例、连接态、聚合接口、复制诊断 | 复制内容不含令牌；非安全上下文（局域网 http）回退 `execCommand` |
+| Brand directory `brands/<id>` | ✅ | `brands/tarka/` |
+| Brand variant directory | ✅ brand id + neutral purpose suffix | `brands/tarka.lan-test/` |
+| Package / keystore | ✅ | `cn.tarka.agent`, `android/keys/<package>.keystore` |
+| Brand APK output | ✅ | `android/dist/tarka-1.0.0-lan-test.apk` |
+| Cross-brand code/scripts/assets | ❌ neutral | `build.py`, `MainActivity.java`, `src/`, `android/keys/` |
 
-**没做**：账户资料、订阅与权益、登录设备、通知开关、应用锁。这些依赖云端账户（P0b）与
-推送通道，桌面端目前不提供接口——做成开关就是假开关，点了不生效比没有更糟。
+Variant directory format: `brands/<brand-id>.<purpose>` with neutral English purpose words (`lan-test` / `beta` / `store`…). “Brand + vague word” combinations (`-local`, `-new`, `-final`) are forbidden.
+
+## 16. Analysis jobs (Analysis page) and settings sub-pages
+
+The Analysis page **does not occupy a bottom tab** (keep 5 tabs): enter via “All analyses” at the top-right of the home analysis card; the bottom bar stays on Home.
+
+- Submit via `POST /m/api/analysis/jobs {symbol, mode}`, `mode = analyze|discuss|research`; the mode → queue scope mapping lives in the backend `mobile_service.submit_analysis_job` — the shell does not replicate it.
+- Idempotency is backend-side: an existing successful job for the same day/symbol/mode is reused; no dedupe or debounce in the front end.
+- Failure reasons are shown **verbatim** (e.g. `Missing credentials: no LLM provider`).
+- Missing BFF (404/501) shows “this desktop does not yet provide the analysis API” — never disguised as “no jobs”.
+- Watchlist search and the “All/Bullish/Neutral/Bearish” filter bind directly to the seven tiers (±10 / ±30 / ±60); counts are computed on the filtered set.
+
+Settings only adds two pages the phone can actually do:
+
+| Page | Content | Boundary |
+|---|---|---|
+| Storage & cache | session history, offline snapshot, local preferences | clears rebuildable data only; pairing credentials / private key deleted only on explicit unpair |
+| About & diagnostics | version, instance, connection state, aggregation API, copy diagnostics | copied text contains no tokens; falls back to `execCommand` in non-secure contexts |
+
+**Not done**: account profile, subscription & entitlements, logged-in devices, notification toggles, app lock — they depend on cloud accounts (P0b) and push channels the desktop does not provide yet; a fake switch is worse than none.
+
+## Documentation
+
+- [README_CN.md](README_CN.md) — this document in Chinese
+- `docs/` — mobile master plan and work orders
+- Desktop docs (user manual, technical whitepaper): `verorun-workplace/docs/README.md`
+- Website & commercial loop: `VeroRun/docs/tarka-site-and-commerce.md`
+
+## License
+
+Proprietary. © 徐州易开网络科技有限公司. All rights reserved.
