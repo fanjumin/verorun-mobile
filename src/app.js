@@ -79,6 +79,9 @@ const API = {
   kline: (s, period, limit) =>
     `${MOBILE_PLUGIN}/kline?symbol=${encodeURIComponent(s)}&period=${encodeURIComponent(period)}&limit=${limit}`,
   intraday: (s) => `${MOBILE_PLUGIN}/intraday?symbol=${encodeURIComponent(s)}&days=1`,
+  kbDocs: (symbol) => `${MOBILE_PLUGIN}/kb/docs?limit=30${symbol ? `&symbol=${encodeURIComponent(symbol)}` : ''}`,
+  kbSearch: (q, symbol) =>
+    `${MOBILE_PLUGIN}/kb/search?q=${encodeURIComponent(q)}&top_k=8${symbol ? `&symbol=${encodeURIComponent(symbol)}` : ''}`,
   artifactText: (id) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/text`,
   artifactPreview: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/preview/${encodeURIComponent(fmt)}`,
   artifactDownload: (id, fmt) => `/admin/agent-matrix/api/deliverables/${encodeURIComponent(id)}/download/${encodeURIComponent(fmt)}`,
@@ -282,6 +285,7 @@ const runtime = {
   stock: null,          // 当前打开详情的自选行
   chart: { period: 'daily', status: 'idle', periods: null }, // 图表态：档位 + 可用周期
   searchCtl: { timer: 0, seq: 0, last: '' },  // 自选远程检索防抖
+  kb: { rows: null, status: 'idle', query: '' },
 };
 
 /** 「能不能发请求」：只有两个真在线态算；connecting 视为在线（避免一进来就禁用输入） */
@@ -3827,10 +3831,152 @@ function renderDocsTab(force) {
   } else if (tab === 'files') {
     if (force || !FILES.loaded) loadFiles(FILES.dir);
     else renderFilesList();
+  } else if (tab === 'kb') {
+    renderKbList();
+    if (force || runtime.kb.rows === null) loadKbDocs();
   } else if (force || !MAIL.loaded) {
     loadMail();
   } else {
     renderMailList();
+  }
+}
+
+/* ============================================================
+ * 研报知识库（B5，工单 W-20261129-02）
+ *
+ * 只读：列表（/m/api/kb/docs）+ 语义检索（/m/api/kb/search）。
+ * 503 = 知识库依赖未装载 → 「知识库不可用」，不是空态也不是报错。
+ * ============================================================ */
+
+async function loadKbDocs() {
+  runtime.kb.status = 'loading';
+  renderKbList();
+  try {
+    const res = await apiFetch(API.kbDocs(''));
+    if (res.status === 401) { handleAuthFailure(); return; }
+    if (res.status === 503) { runtime.kb.status = 'unavailable'; renderKbList(); return; }
+    if (res.status === 404 || res.status === 501) { runtime.kb.status = 'missing'; renderKbList(); return; }
+    if (!res.ok) throw new Error(String(res.status));
+    const body = await res.json();
+    const payload = body && body.ok !== false && body.data ? body.data : {};
+    runtime.kb.rows = Array.isArray(payload.items) ? payload.items : [];
+    runtime.kb.status = 'done';
+  } catch (_) {
+    runtime.kb.status = 'error';
+  }
+  renderKbList();
+}
+
+function renderKbSearchBox() {
+  // 检索框
+  const searchWrap = node('div', 'wl-search');
+  searchWrap.style.margin = '4px 0 10px';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20'); svg.setAttribute('width', '14'); svg.setAttribute('height', '14');
+  svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '1.6');
+  svg.innerHTML = '<circle cx="8.5" cy="8.5" r="5.5"></circle><path d="M13 13l4 4"></path>';
+  searchWrap.appendChild(svg);
+  const input = document.createElement('input');
+  input.type = 'search';
+  input.autocomplete = 'off';
+  input.placeholder = t('kb.searchPh');
+  input.value = runtime.kb.query || '';
+  let kbTimer = 0;
+  input.addEventListener('input', () => {
+    runtime.kb.query = input.value || '';
+    clearTimeout(kbTimer);
+    kbTimer = setTimeout(() => runKbSearch(), 400);
+  });
+  searchWrap.appendChild(input);
+  el.docsBody.appendChild(searchWrap);
+}
+
+function renderKbList() {
+  if (!el.docsBody || (PANEL.tab || 'artifacts') !== 'kb') return;
+  el.docsBody.innerHTML = '';
+  const st = runtime.kb.status;
+
+  renderKbSearchBox();
+
+  if (st === 'unavailable' || st === 'missing') {
+    el.docsBody.appendChild(emptyBox(
+      st === 'missing' ? t('kb.missing') : t('kb.unavailable'),
+      st === 'missing' ? t('analysis.missingHint') : t('kb.unavailableHint')));
+    return;
+  }
+  if (runtime.kb.query && runtime.kb.query.trim().length >= 2) return; // 检索结果异步接管
+
+  if (st === 'loading') {
+    el.docsBody.appendChild(emptyBox('', t('home.loading')));
+    return;
+  }
+  if (st === 'error') {
+    el.docsBody.appendChild(emptyBox(t('kb.loadFailed'), t('analysis.loadErrorHint')));
+    return;
+  }
+  const rows = runtime.kb.rows || [];
+  if (!rows.length) {
+    el.docsBody.appendChild(emptyBox(t('kb.empty'), t('kb.emptyHint')));
+    return;
+  }
+  const card = node('div', 'card');
+  card.style.padding = '4px 12px';
+  rows.forEach((d) => {
+    const btn = node('button', 'kb-row');
+    btn.type = 'button';
+    const left = node('div', '');
+    left.style.minWidth = '0';
+    left.appendChild(node('div', 'wname', d.name || d.id));
+    const bits = [];
+    if (d.symbol) bits.push(d.symbol);
+    if (d.status) bits.push(d.status);
+    if (d.chunks) bits.push(`${d.chunks} chunks`);
+    left.appendChild(node('div', 'wcode', bits.join(' · ')));
+    if (d.summary) left.appendChild(node('div', 'wmeta', d.summary));
+    btn.appendChild(left);
+    btn.addEventListener('click', () => runKbSearch(d.symbol || ''));
+    card.appendChild(btn);
+  });
+  el.docsBody.appendChild(card);
+}
+
+/** 语义检索：结果以片段列表呈现；空 query 回落文档列表 */
+async function runKbSearch() {
+  const q = (runtime.kb.query || '').trim();
+  if (q.length < 2) { renderKbList(); return; }
+  if (isOffline()) return;
+  el.docsBody.innerHTML = '';
+  renderKbSearchBox();
+  el.docsBody.appendChild(emptyBox('', t('home.loading')));
+  try {
+    const res = await apiFetch(API.kbSearch(q, ''));
+    if (!res.ok) {
+      el.docsBody.innerHTML = '';
+      renderKbSearchBox();
+      el.docsBody.appendChild(emptyBox(t('kb.unavailable'), t('kb.unavailableHint')));
+      return;
+    }
+    const body = await res.json().catch(() => null);
+    const payload = body && body.ok !== false && body.data ? body.data : {};
+    const items = Array.isArray(payload.items) ? payload.items : [];
+    el.docsBody.innerHTML = '';
+    renderKbSearchBox();
+    if (!items.length) { el.docsBody.appendChild(emptyBox(t('kb.noHits'), t('kb.noHitsHint'))); return; }
+    const card = node('div', 'card');
+    card.style.padding = '4px 12px';
+    items.forEach((r) => {
+      const row = node('div', 'kb-row');
+      row.style.cursor = 'default';
+      row.appendChild(node('div', 'wname', r.filename || r.doc_id || ''));
+      const text = r.content || r.text || r.snippet || '';
+      if (text) row.appendChild(node('div', 'wmeta', text));
+      card.appendChild(row);
+    });
+    el.docsBody.appendChild(card);
+  } catch (_) {
+    el.docsBody.innerHTML = '';
+    renderKbSearchBox();
+    el.docsBody.appendChild(emptyBox(t('kb.loadFailed'), t('analysis.loadErrorHint')));
   }
 }
 

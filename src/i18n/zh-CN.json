@@ -299,5 +299,15 @@
   "status.repair": "重新配对",
   "error.busy": "桌面端正忙，请稍后再试。",
   "error.server": "桌面端暂时没有准备好，请稍后重试。",
-  "error.auth": "登录状态已失效，请在桌面端重新登录后再试。"
+  "error.auth": "登录状态已失效，请在桌面端重新登录后再试。",
+  "kb.title": "研报",
+  "kb.searchPh": "在研报库中检索",
+  "kb.empty": "研报库还没有文档",
+  "kb.emptyHint": "在桌面端上传研报后，可在这里检索。",
+  "kb.noHits": "没有匹配的片段",
+  "kb.noHitsHint": "换个关键词试试",
+  "kb.loadFailed": "研报库读取失败",
+  "kb.unavailable": "知识库不可用",
+  "kb.unavailableHint": "桌面端未启用知识库依赖，联系管理员开启后重试。",
+  "kb.missing": "这台桌面端还没提供研报接口"
 }

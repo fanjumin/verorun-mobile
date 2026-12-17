@@ -295,5 +295,15 @@
   "status.repair": "Pair again",
   "error.busy": "The desktop is busy. Please try again shortly.",
   "error.server": "The desktop is not ready yet. Please try again in a moment.",
-  "error.auth": "Your session has expired. Sign in on the desktop and try again."
+  "error.auth": "Your session has expired. Sign in on the desktop and try again.",
+  "kb.title": "Research",
+  "kb.searchPh": "Search the research library",
+  "kb.empty": "No documents yet",
+  "kb.emptyHint": "Upload research on the desktop to search it here.",
+  "kb.noHits": "No matching passages",
+  "kb.noHitsHint": "Try another keyword",
+  "kb.loadFailed": "Failed to load the research library",
+  "kb.unavailable": "Knowledge base unavailable",
+  "kb.unavailableHint": "The desktop has not enabled the knowledge base. Ask an admin, then retry.",
+  "kb.missing": "This desktop does not provide the research API yet"
 }
