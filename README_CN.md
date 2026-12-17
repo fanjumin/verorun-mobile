@@ -18,7 +18,7 @@ VeroRun 移动端（PWA）前端仓。手机浏览器打开 `https://<核心仓�
 | 界面 `APP_VERSION` 显示 | `1.0.0`（与桌面 1.0.0 基线对齐，见 §十六 已知口径差异） |
 | Android `tarka` 品牌包 | `version_name 1.0.0`、`version_code 4`，应用名「塔卡智能」，包名 `cn.tarka.agent` |
 | 内核基线 | `VeroRun` `0.71.1` |
-| 相关文档 | [docs/](docs/)（移动端规划与工单）· 桌面文档 `verorun-workplace/docs/README.md` |
+| 相关文档 | 桌面端文档 `verorun-workplace/docs/README.md` |
 
 ---
 
@@ -53,7 +53,6 @@ scripts/
   check-i18n.mjs      i18n 门禁：键对称 / 占位符 / 术语 / 引用完整
 android/              WebView 壳（build.py 单脚本，无 gradle）+ brands/<id>/brand.json
 brands/tarka/         塔卡品牌包（应用名、包名、版本、主题、图标、启动画面）
-docs/                 移动端总体规划与工单
 ```
 
 没有 `node_modules`，没有构建步骤——`src/` 就是产物。少一层工具链，少一类「本地能跑线上白屏」。
@@ -276,7 +275,6 @@ python tools/prepare_asr_assets.py                  # 没有则下载
 ## 十八、文档
 
 - [README.md](README.md) — 本文件英文版
-- `docs/` — 移动端总体规划与工单（`tarka-mobile-master-plan-v1.5.md` 等）
 - 桌面端文档（用户手册、技术白皮书）：`verorun-workplace/docs/README.md`
 - 官网与商业闭环：`VeroRun/docs/tarka-site-and-commerce.md`
 

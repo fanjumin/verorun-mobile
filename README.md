@@ -18,7 +18,7 @@ This repo holds **UI only**: chat, agents, knowledge base and login all come fro
 | UI `APP_VERSION` display | `1.0.0` (aligned with the desktop 1.0.0 baseline) |
 | Android brand `tarka` | `version_name 1.0.0`, `version_code 4`, app name 「塔卡智能」, package `cn.tarka.agent` |
 | Kernel baseline | `VeroRun` `0.71.1` |
-| Docs hub | [docs/](docs/) · desktop docs: `verorun-workplace/docs/README.md` |
+| Related docs | Desktop docs: `verorun-workplace/docs/README.md` |
 
 ---
 
@@ -51,7 +51,6 @@ scripts/
   check-i18n.mjs      i18n gate: key parity / placeholders / terminology / references
 android/              WebView shell (build.py, no Gradle) + brands/<id>/brand.json
 brands/tarka/         Tarka brand package (app name, package, version, theme, icons, splash)
-docs/                 planning / work-order docs
 ```
 
 There is no `node_modules` and no build step — `src/` **is** the artifact. One less toolchain, one less “works locally, white screen online”.
@@ -240,7 +239,6 @@ Settings only adds two pages the phone can actually do:
 ## Documentation
 
 - [README_CN.md](README_CN.md) — this document in Chinese
-- `docs/` — mobile master plan and work orders
 - Desktop docs (user manual, technical whitepaper): `verorun-workplace/docs/README.md`
 - Website & commercial loop: `VeroRun/docs/tarka-site-and-commerce.md`
 
